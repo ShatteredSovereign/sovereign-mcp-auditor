@@ -23,15 +23,15 @@ You need git, [Node.js](https://nodejs.org) 22.13 or newer (the lint, test and p
    npm run package
    ```
 
-   This compiles the extension and writes `sovereign-mcp-auditor-<version>.vsix` in the folder. The version is the one in `package.json` (currently 0.1.5), so the file is `sovereign-mcp-auditor-0.1.5.vsix`.
+   This compiles the extension and writes `sovereign-mcp-auditor-<version>.vsix` in the folder. The version is the one in `package.json` (currently 0.1.6), so the file is `sovereign-mcp-auditor-0.1.6.vsix`.
 
 2. Install that file from a terminal:
 
    ```sh
-   code --install-extension sovereign-mcp-auditor-0.1.5.vsix
+   code --install-extension sovereign-mcp-auditor-0.1.6.vsix
    ```
 
-   In Cursor, use `cursor --install-extension sovereign-mcp-auditor-0.1.5.vsix` instead. You can also open the Command Palette and run **Extensions: Install from VSIX…**, then pick the file.
+   In Cursor, use `cursor --install-extension sovereign-mcp-auditor-0.1.6.vsix` instead. You can also open the Command Palette and run **Extensions: Install from VSIX…**, then pick the file.
 3. Run **Sovereign MCP Auditor: Enable Monitoring** from the Command Palette, or open the MCP Auditor view in the activity bar and click **Enable Monitoring**.
 4. Restart the MCP servers (or your AI tool) so they relaunch through the auditor. Calls appear in the view as they happen; **Sovereign MCP Auditor: Open Traffic Inspector** opens the same view in an editor tab.
 
