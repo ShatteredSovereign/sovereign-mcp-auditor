@@ -37,6 +37,10 @@ Tests sit next to the code as `*.test.ts`; `src/testSupport.ts` has the shared h
 - **Comments** explain why, not history.
 - **Formatting.** See `.editorconfig`: 2 spaces, LF, UTF-8, final newline.
 
+## Dependency updates
+
+Dependabot (`.github/dependabot.yml`) opens weekly pull requests for npm development dependencies, grouped into one, and for GitHub Actions. CI checks them like any other change; nothing merges automatically. It skips major versions of `typescript` (typescript-eslint has to support a TypeScript major first) and `@types/node` (the types follow Node 22, the oldest supported version) and `@types/vscode` (any version: it must not be newer than `engines.vscode`, 1.85, or `vsce` refuses to package). Those move by hand, in a pull request of their own.
+
 ## Security issues
 
 Please report them privately, as described in [SECURITY.md](SECURITY.md), not in a public issue.
