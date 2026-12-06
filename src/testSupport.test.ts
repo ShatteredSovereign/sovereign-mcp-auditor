@@ -33,6 +33,15 @@ describe("readUntil", () => {
     await expect(read).resolves.toBe("é✓\n");
   });
 
+  it("reads a stream that was paused before it was called", async () => {
+    const stream = new PassThrough();
+    stream.pause();
+    stream.write("queued\n");
+    const read = readUntil(stream, (text) => text.endsWith("\n"));
+
+    await expect(read).resolves.toBe("queued\n");
+  });
+
   it("rejects, saying how much arrived, if the stream ends first", async () => {
     const stream = new PassThrough();
     const read = readUntil(stream, (text) => text.length >= 10);

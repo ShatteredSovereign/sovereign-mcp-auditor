@@ -45,6 +45,7 @@ src/**
 !src/proxyArgs.js
 !src/jsonRpcFraming.js
 !src/rpcRouter.js
+!src/proxyExit.js
 
 # No bundled dependencies: the extension uses only Node built-ins at run time.
 node_modules/**

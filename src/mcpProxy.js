@@ -25,6 +25,7 @@ const { resolveSpawn } = require("./proxySpawn");
 const { parseProxyArgs } = require("./proxyArgs");
 const { JsonRpcObserver } = require("./jsonRpcFraming");
 const { createRpcRouter } = require("./rpcRouter");
+const { exitAfterChild } = require("./proxyExit");
 
 // ── Parse args ───────────────────────────────────────────────────────────────
 
@@ -157,8 +158,10 @@ child.on("exit", (code) => {
     code,
     timestamp: Date.now(),
   });
-  process.exit(code || 0);
 });
+
+// Exit only once the server's last output has reached the AI tool (proxyExit.js).
+exitAfterChild(child, { outputs: [process.stdout, process.stderr], exit: (code) => process.exit(code) });
 
 // Forward child stderr to our stderr (keeps it visible without intercepting)
 child.stderr.on("data", (data) => {
