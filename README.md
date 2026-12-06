@@ -12,7 +12,7 @@ A traffic inspector for [Model Context Protocol](https://modelcontextprotocol.io
 
 Install the extension from this repository. Each [GitHub Release](https://github.com/ShatteredSovereign/sovereign-mcp-auditor/releases) has the `.vsix` that CI built for that tag, so you can download it and skip to step 2. To build it yourself instead:
 
-You need git, [Node.js](https://nodejs.org) 22.12 or newer (the test runner and the packaging tool need it; CI runs Node 22 and 24), and VS Code 1.85+ or Cursor. `npm ci` installs the pinned packaging tool (`@vscode/vsce`), so nothing is downloaded at packaging time.
+You need git, [Node.js](https://nodejs.org) 22.13 or newer (the lint, test and packaging tools need it; CI runs Node 22 and 24), and VS Code 1.85+ or Cursor. `npm ci` installs the pinned packaging tool (`@vscode/vsce`), so nothing is downloaded at packaging time.
 
 1. Clone the repository, install dependencies, and build the `.vsix`:
 
@@ -250,7 +250,7 @@ Traffic is kept in memory only (the most recent 500 calls) and is cleared when t
 ## Development
 
 ```sh
-npm ci                                      # Node 22.12 or newer
+npm ci                                      # Node 22.13 or newer
 npm run check && npm run lint && npm test   # typecheck, lint, unit and integration tests (npm test compiles first: the scan worker runs from out/)
 npm run check:package                       # what the .vsix would contain
 npm run check:cli                           # build, then smoke-test node out/cli.js against test/fixtures/cli-workspace

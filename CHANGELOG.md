@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+- Development tooling: ESLint 10 (with `@eslint/js` 10 and `globals` 17) and vitest 5, with `vite` held at 6 as a direct development dependency. ESLint 10 requires Node.js 22.13, so building from a clone now needs Node 22.13 or newer (it was 22.12). Node 22.12 still builds, with engine warnings. The extension itself runs on VS Code's own Node and is not affected.
+- `src/jsonRpcFraming.js`: removed an assignment that was always overwritten, which ESLint 10's `no-useless-assignment` reports. No change in behaviour.
+
 ## 0.1.5 (2026-12-06)
 
 This release adds the command-line scan and five more harnesses, and hardens the static analyzer after a launch-readiness review. That review found that a crafted server file could stall the scan for minutes and freeze the editor, and that a few common ways of hiding `child_process` scanned as clean. Both are fixed below. The README's *Limits* section lists what a pattern scan still cannot see. The ReDoS checks follow the OWASP guidance on regular-expression denial of service, and the Windows argument quoting follows `cross-spawn`. Thanks to the people behind the prior work credited in the README.

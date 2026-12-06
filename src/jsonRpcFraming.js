@@ -110,7 +110,6 @@ class JsonRpcObserver {
       }
       if (this.bodyLength < 0) {
         this.keep(chunk);
-        chunk = Buffer.alloc(0);
         const buffered = this.take();
         const end = buffered.indexOf(HEADER_END);
         if (end === -1) {
