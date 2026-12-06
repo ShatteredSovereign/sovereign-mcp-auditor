@@ -15,14 +15,18 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
+        node: [22, 24]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: ${{ matrix.node }}
           cache: npm
       - run: npm ci
+      - name: Audit dependencies (full tree, dev tools included)
+        if: runner.os == 'Linux' && matrix.node == 22
+        run: npm audit --audit-level=low
       - name: Typecheck
         run: npm run check
       - name: Lint
@@ -41,12 +45,13 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
+        node: [22, 24]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: ${{ matrix.node }}
           cache: npm
       - run: npm ci
       - name: End to end (Linux, virtual display)
@@ -59,5 +64,5 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: e2e-artifacts-${{ matrix.os }}
+          name: e2e-artifacts-${{ matrix.os }}-node${{ matrix.node }}
           path: test/e2e/artifacts

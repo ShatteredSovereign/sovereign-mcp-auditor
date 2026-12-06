@@ -30,7 +30,9 @@ Exit codes: 0 nothing critical or high, 1 critical or high finding,
 
 /** Parse `argv` (without the node and script paths). */
 export function parseCliArgs(argv: readonly string[]): CliCommand {
-  if (argv.length === 0 || argv.includes("-h") || argv.includes("--help")) return { kind: "help" };
+  if (argv.includes("-h") || argv.includes("--help")) return { kind: "help" };
+  // No command is a usage error (exit 2, usage on stderr), like any other bad command line.
+  if (argv.length === 0) return { kind: "error", message: "no command given" };
   if (argv.includes("-v") || argv.includes("--version")) return { kind: "version" };
   const [command, ...rest] = argv;
   if (command !== "scan") return { kind: "error", message: `unknown command '${command}'` };

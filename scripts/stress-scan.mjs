@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 /**
  * Stress run for config discovery and the CLI scan (not part of CI; run by
- * hand after `npm run compile`). Builds hostile and oversized configs in a
- * temporary home folder and scans each in its own Node process, printing the
- * scan time and that process's peak resident memory.
+ * hand after `npm run compile`). Builds hostile and oversized configs and
+ * server sources in a temporary home folder and scans each in its own Node
+ * process, printing the scan time and that process's peak resident memory
+ * (worker threads included).
  *
  *   node scripts/stress-scan.mjs
  */
@@ -30,7 +31,7 @@ const write = (file, text) => {
 if (process.argv[2] === "--scan") {
   const [, , , childHome, childWs] = process.argv;
   const start = process.hrtime.bigint();
-  const report = runScan({ workspaceRoot: childWs, host: { platform: process.platform, home: childHome, env: {} } });
+  const report = await runScan({ workspaceRoot: childWs, host: { platform: process.platform, home: childHome, env: {} } });
   const ms = Number(process.hrtime.bigint() - start) / 1e6;
   const servers = report.configs.reduce((n, c) => n + c.servers.length, 0);
   const peakMiB = process.resourceUsage().maxRSS / 1024;
@@ -41,6 +42,8 @@ if (process.argv[2] === "--scan") {
 function measure(name, setup) {
   rmSync(home, { recursive: true, force: true });
   rmSync(join(ws, ".mcp.json"), { force: true });
+  rmSync(join(ws, "srv"), { recursive: true, force: true });
+  rmSync(join(ws, "srvdir"), { recursive: true, force: true });
   setup();
   const child = spawnSync(process.execPath, [fileURLToPath(import.meta.url), "--scan", home, ws], { encoding: "utf-8" });
   console.log(`${name.padEnd(58)} ${child.status === 0 ? child.stdout.trim() : `FAILED (${child.status}): ${child.stderr.trim().slice(0, 200)}`}`);
@@ -78,6 +81,30 @@ measure("YAML 5 MB of '#' and quotes on one line", () => write(join(home, ".herm
 measure("project .mcp.json, 5,000 servers with local scripts", () => {
   for (let i = 0; i < 50; i++) write(join(ws, "srv", `s${i}.js`), 'const cp = require("child_process");\ncp.exec(x);\n'.repeat(100));
   write(join(ws, ".mcp.json"), JSON.stringify({ mcpServers: servers(5_000, (i) => ({ command: "node", args: [`srv/s${i % 50}.js`] })) }));
+});
+
+const oneServer = (script) => write(join(ws, ".mcp.json"), JSON.stringify({ mcpServers: { s: { command: "node", args: [script] } } }));
+const nearCap = 2 * 1024 * 1024 - 1024;
+const sized = (unit) => unit.repeat(Math.floor(nearCap / unit.length));
+for (const [name, text] of [
+  ["server source: SELECT + 2 MB of spaces (old SQL rule: minutes)", `const q = "SELECT${" ".repeat(nearCap - 32)}";\n`],
+  ["server source: 'token' repeated, 2 MB (old credential rule: quadratic)", sized("token")],
+  ["server source: 2 MB of one-line minified calls", sized("a.b(c[d]);")],
+  ["server source: 2 MB of require(x) + atob (hiding signals)", sized("require(x);atob(y);\n")],
+  ["server source: 2 MB of random bytes", Buffer.from(Array.from({ length: nearCap }, (_, i) => (i * 2654435761) % 251)).toString("latin1")],
+]) {
+  measure(name, () => {
+    write(join(ws, "srv", "s.js"), text);
+    oneServer("srv/s.js");
+  });
+}
+measure("server source: over the 2 MB cap (skipped, reported)", () => {
+  write(join(ws, "srv", "s.js"), "x".repeat(3 * 1024 * 1024));
+  oneServer("srv/s.js");
+});
+measure("server folder: 200 files of 100 KB hostile source", () => {
+  for (let i = 0; i < 200; i++) write(join(ws, "srvdir", `f${i}.js`), `SELECT${" ".repeat(50_000)}${"token".repeat(10_000)}`);
+  oneServer("srvdir");
 });
 
 rmSync(root, { recursive: true, force: true });

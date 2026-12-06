@@ -15,6 +15,15 @@ export const REQUIRED_FILES: readonly string[] = [
   "LICENSE",
   "media/icon.png",
   "out/extension.js",
+  // The source scan runs in a worker thread loaded from its own file.
+  "out/scanWorker.js",
+  "out/sourceScanner.js",
+  "out/staticRules.js",
+  // The inspector panel's page, loaded from disk at run time.
+  "out/panelHtml.js",
+  "media/panel/panel.html",
+  "media/panel/panel.css",
+  "media/panel/panel.js",
   "src/mcpProxy.js",
   "src/proxySpawn.js",
   "src/proxyArgs.js",

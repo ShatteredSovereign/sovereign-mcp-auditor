@@ -229,7 +229,7 @@ async function main() {
     let vsix = process.env.AUDITOR_E2E_VSIX;
     if (!vsix) {
       vsix = join(work, "auditor.vsix");
-      sh("npx", ["--yes", "@vscode/vsce", "package", "--out", vsix], { cwd: repoRoot });
+      sh("npx", ["--no-install", "vsce", "package", "--out", vsix], { cwd: repoRoot });
     }
 
     log("downloading VS Code");

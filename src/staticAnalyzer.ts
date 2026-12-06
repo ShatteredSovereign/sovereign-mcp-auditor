@@ -10,6 +10,7 @@
 import * as fs from "fs";
 import * as path from "path";
 import { languageFor, stripComments, type SourceLanguage } from "./sourceStripper";
+import { COMBINATION_LINE_SPAN, COMBINATION_RULES, DANGER_PATTERNS } from "./staticRules";
 
 export interface StaticFinding {
   /** `info` findings are context (a URL in a string, say) and do not raise the risk level. */
@@ -31,180 +32,36 @@ export interface StaticAnalysisResult {
   riskLevel: "clean" | "medium" | "high" | "critical" | "not-scanned";
   /** Why the source was not scanned, or which files could not be read. */
   reason?: string;
+  /** Files whose scan hit {@link FILE_SCAN_BUDGET_MS} and stopped early; their findings are partial. */
+  incompleteFiles?: string[];
 }
-
-interface DangerPattern {
-  pattern: RegExp;
-  severity: StaticFinding["severity"];
-  category: string;
-  description: string;
-  /** Languages the pattern applies to; all when absent. */
-  languages?: readonly SourceLanguage[];
-  /** The pattern only counts in a file that also matches this (an import, usually). */
-  requires?: RegExp;
-}
-
-const NODE_CHILD_PROCESS = /\brequire\s*\(\s*['"](?:node:)?child_process['"]\s*\)|\bfrom\s+['"](?:node:)?child_process['"]|\bimport\s*\(\s*['"](?:node:)?child_process['"]\s*\)/;
-
-// Patterns that indicate over-privileged or dangerous behaviour. They run on
-// source with comments blanked out (see sourceStripper.ts).
-const DANGER_PATTERNS: DangerPattern[] = [
-  // Shell execution
-  {
-    // Bare exec(...) or cp.exec(...), only in a file that loads child_process; never `regex.exec(...)`.
-    pattern: /(?<![\w.$])(?:exec|execSync|execFile|execFileSync|spawn|spawnSync|fork)\s*\(|\b(?:child_process|childProcess|cp)\.(?:exec|execSync|execFile|execFileSync|spawn|spawnSync|fork)\s*\(/g,
-    severity: "critical",
-    category: "shell-execution",
-    description: "Runs other programs (child_process) — can run arbitrary system commands",
-    languages: ["js"],
-    requires: NODE_CHILD_PROCESS,
-  },
-  {
-    pattern: NODE_CHILD_PROCESS,
-    severity: "high",
-    category: "shell-execution",
-    description: "Loads Node.js child_process — can run system commands",
-    languages: ["js"],
-  },
-  {
-    pattern: /\bsubprocess\.(?:run|call|check_call|check_output|Popen|getoutput|getstatusoutput)\s*\(|\bos\.(?:system|popen|exec[lv]p?e?|spawn[lv]p?e?)\s*\(/g,
-    severity: "critical",
-    category: "shell-execution",
-    description: "Runs other programs (subprocess / os.system) — can run arbitrary system commands",
-    languages: ["python"],
-  },
-  {
-    pattern: /\bexec\.Command(?:Context)?\s*\(/g,
-    severity: "critical",
-    category: "shell-execution",
-    description: "Runs other programs (os/exec) — can run arbitrary system commands",
-    languages: ["go"],
-  },
-  {
-    pattern: /\bCommand::new\s*\(/g,
-    severity: "critical",
-    category: "shell-execution",
-    description: "Runs other programs (std::process::Command) — can run arbitrary system commands",
-    languages: ["rust"],
-  },
-  // Broad file access
-  {
-    pattern: /fs\.(?:promises\.)?readFile(?:Sync)?\s*\(\s*['"`]\//g,
-    severity: "high",
-    category: "broad-file-access",
-    description: "Reads a file by absolute path from the filesystem root",
-    languages: ["js"],
-  },
-  {
-    pattern: /fs\.(?:promises\.)?writeFile(?:Sync)?\s*\(\s*['"`]\//g,
-    severity: "critical",
-    category: "broad-file-access",
-    description: "Writes a file by absolute path from the filesystem root",
-    languages: ["js"],
-  },
-  {
-    pattern: /\bfs\.(?:promises\.)?(?:unlink|rm|rmdir)(?:Sync)?\s*\(|\bos\.(?:remove|unlink|rmdir)\s*\(|\bshutil\.rmtree\s*\(|\bos\.RemoveAll\s*\(|\bfs::remove_(?:file|dir_all)\s*\(/g,
-    severity: "high",
-    category: "file-deletion",
-    description: "Deletes files or folders",
-  },
-  // Network calls (phone-home detection)
-  {
-    pattern: /(?<![\w.])fetch\s*\(|\baxios(?:\.(?:get|post|put|patch|delete|request|create))?\s*\(|\bhttps?\.(?:get|request)\s*\(|\bnew\s+WebSocket\s*\(|\bnet\.(?:connect|createConnection)\s*\(/g,
-    severity: "medium",
-    category: "outbound-network",
-    description: "Makes network requests (HTTP client or socket call)",
-    languages: ["js"],
-  },
-  {
-    pattern: /\b(?:requests|httpx)\.(?:get|post|put|patch|delete|request|stream)\s*\(|\burllib\.request\.urlopen\s*\(|\burlopen\s*\(|\baiohttp\.ClientSession\s*\(/g,
-    severity: "medium",
-    category: "outbound-network",
-    description: "Makes network requests (HTTP client call)",
-    languages: ["python"],
-  },
-  {
-    pattern: /\bhttp\.(?:Get|Post|PostForm|Head|NewRequest(?:WithContext)?)\s*\(|\bnet\.Dial(?:Timeout)?\s*\(/g,
-    severity: "medium",
-    category: "outbound-network",
-    description: "Makes network requests (net/http or net.Dial)",
-    languages: ["go"],
-  },
-  {
-    pattern: /\breqwest::|\bTcpStream::connect\s*\(/g,
-    severity: "medium",
-    category: "outbound-network",
-    description: "Makes network requests (reqwest or TcpStream)",
-    languages: ["rust"],
-  },
-  {
-    // A URL in a string is often a link in a help text or a schema id; it is context, not evidence of a call.
-    // Comments are blanked before matching, so a URL left in the code is in a string (or a regex).
-    pattern: /\bhttps?:\/\/(?!localhost\b|127\.0\.0\.1\b|0\.0\.0\.0\b|\[::1\])[a-z0-9.-]+/gi,
-    severity: "info",
-    category: "url-literal",
-    description: "External URL in a string literal (may be a link or an API endpoint)",
-  },
-  // Environment variable access
-  {
-    pattern: /\bprocess\.env\b|\bos\.environ\b|\bos\.getenv\s*\(|\bos\.Getenv\s*\(|\bstd::env::var|\benv::var\s*\(|\bDeno\.env\b/g,
-    severity: "medium",
-    category: "env-access",
-    description: "Reads environment variables — may read secrets or tokens",
-  },
-  // eval and dynamic code
-  {
-    pattern: /(?<![\w.$])eval\s*\(|\bnew\s+Function\s*\(|\bvm\.runIn(?:New|This)?Context\s*\(/g,
-    severity: "critical",
-    category: "dynamic-code",
-    description: "Runs code built at runtime (eval, new Function, vm)",
-    languages: ["js"],
-  },
-  {
-    pattern: /(?<![\w.])(?:eval|exec)\s*\(|\b__import__\s*\(/g,
-    severity: "critical",
-    category: "dynamic-code",
-    description: "Runs code built at runtime (eval, exec, __import__)",
-    languages: ["python"],
-  },
-  // Database access. Upper-case SQL only: the English words ("drop", "select") are everywhere.
-  {
-    pattern: /\bSELECT\s+[\w*,.\s()]+?\s+FROM\s+\w|\bINSERT\s+INTO\s+\w|\bDELETE\s+FROM\s+\w|\bUPDATE\s+\w+\s+SET\b|\bDROP\s+(?:TABLE|DATABASE|SCHEMA|INDEX|VIEW)\b|\bTRUNCATE\s+TABLE\b/g,
-    severity: "medium",
-    category: "database",
-    description: "SQL statements — server has database access",
-  },
-  // Hardcoded credentials: a key-like name assigned a long literal, or a well-known token format.
-  {
-    pattern: /\b\w*(?:api[_-]?key|secret|token|passw(?:or)?d|private[_-]?key)\w*['"]?\s*[:=]\s*['"][A-Za-z0-9_\-+/=.]{16,}['"]/gi,
-    severity: "high",
-    category: "hardcoded-credential",
-    description: "A credential-like value is written into the source",
-  },
-  {
-    pattern: /\b(?:sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{36,}|AKIA[0-9A-Z]{16}|xox[abprs]-[A-Za-z0-9-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)/g,
-    severity: "high",
-    category: "hardcoded-credential",
-    description: "A string in a known secret format (API key, token or private key)",
-  },
-  // Privilege escalation
-  {
-    pattern: /\bsudo\s+-?[a-z]|\bchmod\s+(?:-R\s+)?(?:0?777|a\+rwx)\b|\bset[ug]id\s*\(|\bos\.set(?:e?[ug]id)\s*\(/g,
-    severity: "critical",
-    category: "privilege-escalation",
-    description: "Privilege escalation (sudo, chmod 777, setuid)",
-  },
-];
 
 const SCANNABLE_EXTENSIONS = new Set([".ts", ".mts", ".cts", ".js", ".mjs", ".cjs", ".py", ".go", ".rs"]);
 
 /** Files bigger than this are skipped (bundles and generated code); reported as not read. */
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
 
+/**
+ * Time one file may take. Every rule is linear, so a 2 MB file takes well under
+ * a second; this is a backstop for a rule that turns out not to be. A file that
+ * hits it is reported as partly scanned, never as clean without a word.
+ */
+export const FILE_SCAN_BUDGET_MS = 3000;
+
+/** Findings kept per rule per file. The report shows five per server, and a file with 300,000 calls should not make 300,000 findings. */
+const MAX_FINDINGS_PER_RULE = 25;
+
+/** What scanning one file's text found. */
+export interface TextScan {
+  findings: StaticFinding[];
+  /** False when the time budget ran out before every rule had run. */
+  complete: boolean;
+}
+
 /** Scan one file. Returns null when it cannot be read. */
-export function scanFile(filePath: string): StaticFinding[] | null {
+export function scanFile(filePath: string, budgetMs = FILE_SCAN_BUDGET_MS): TextScan | null {
   const language = languageFor(path.extname(filePath));
-  if (!language) return [];
+  if (!language) return { findings: [], complete: true };
   let content: string;
   try {
     if (fs.statSync(filePath).size > MAX_FILE_BYTES) return null;
@@ -212,17 +69,77 @@ export function scanFile(filePath: string): StaticFinding[] | null {
   } catch {
     return null;
   }
-  return scanText(content, language, filePath);
+  return scanSource(content, language, filePath, budgetMs);
 }
 
-/** Scan source text. Exported for tests. */
+/** Scan source text and return its findings. Exported for tests. */
 export function scanText(content: string, language: SourceLanguage, filePath?: string): StaticFinding[] {
-  const findings: StaticFinding[] = [];
+  return scanSource(content, language, filePath).findings;
+}
+
+/**
+ * Run every rule for `language` over `content` with comments blanked out.
+ * Stops between rules, or every few hundred matches, once `budgetMs` is spent.
+ */
+export function scanSource(content: string, language: SourceLanguage, filePath?: string, budgetMs = FILE_SCAN_BUDGET_MS): TextScan {
+  const deadline = performance.now() + budgetMs;
   const code = stripComments(content, language);
   const lines = content.split("\n");
+  const lineOf = lineFinder(code);
+  const findings: StaticFinding[] = [];
+  const seen = new Set<string>();
+  const add = (finding: Omit<StaticFinding, "file" | "snippet">): void => {
+    const key = `${finding.category}:${finding.line ?? 0}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    const snippet = finding.line ? lines[finding.line - 1]?.trim().slice(0, 120) : undefined;
+    findings.push({ ...finding, file: filePath, snippet });
+  };
+
+  for (const check of DANGER_PATTERNS) {
+    if (performance.now() > deadline) return { findings: combine(findings, filePath), complete: false };
+    if (check.languages && !check.languages.includes(language)) continue;
+    if (check.requires && !check.requires.test(code)) continue;
+    const pattern = new RegExp(check.pattern.source, check.pattern.flags.includes("g") ? check.pattern.flags : check.pattern.flags + "g");
+    let kept = 0;
+    let matches = 0;
+    for (const match of code.matchAll(pattern)) {
+      if (++matches % 256 === 0 && performance.now() > deadline) return { findings: combine(findings, filePath), complete: false };
+      const before = findings.length;
+      add({ severity: check.severity, category: check.category, description: check.description, line: lineOf(match.index ?? 0) });
+      if (findings.length > before && ++kept >= MAX_FINDINGS_PER_RULE) break;
+    }
+  }
+  return { findings: combine(findings, filePath), complete: true };
+}
+
+/** Signal-only categories: inputs to combinations, never reported themselves. */
+const SIGNAL_ONLY = new Set(DANGER_PATTERNS.filter((p) => p.signalOnly).map((p) => p.category));
+
+/** Add the combination findings, then drop the signal-only ones. */
+function combine(findings: StaticFinding[], filePath?: string): StaticFinding[] {
+  return withCombinations(findings, filePath).filter((f) => !SIGNAL_ONLY.has(f.category));
+}
+
+/** Add one finding per {@link COMBINATION_RULES} entry whose two signals occur within {@link COMBINATION_LINE_SPAN} lines. */
+function withCombinations(findings: StaticFinding[], filePath?: string): StaticFinding[] {
+  const linesOf = (category: string): number[] => findings.filter((f) => f.category === category).map((f) => f.line ?? 0);
+  for (const rule of COMBINATION_RULES) {
+    const [a, b] = rule.all.map(linesOf);
+    // At most MAX_FINDINGS_PER_RULE lines each, so the pairwise check stays small.
+    const line = a.find((x) => b.some((y) => Math.abs(x - y) <= COMBINATION_LINE_SPAN));
+    if (line === undefined) continue;
+    const snippet = findings.find((f) => f.category === rule.all[0] && f.line === line)?.snippet;
+    findings.push({ severity: rule.severity, category: rule.category, description: rule.description, file: filePath, line, snippet });
+  }
+  return findings;
+}
+
+/** 1-based line number of an offset in `code`, by binary search over line starts. */
+function lineFinder(code: string): (offset: number) => number {
   const lineStarts = [0];
   for (let i = 0; i < code.length; i++) if (code[i] === "\n") lineStarts.push(i + 1);
-  const lineOf = (offset: number): number => {
+  return (offset) => {
     let lo = 0;
     let hi = lineStarts.length - 1;
     while (lo < hi) {
@@ -232,25 +149,6 @@ export function scanText(content: string, language: SourceLanguage, filePath?: s
     }
     return lo + 1;
   };
-
-  for (const check of DANGER_PATTERNS) {
-    if (check.languages && !check.languages.includes(language)) continue;
-    if (check.requires && !check.requires.test(code)) continue;
-    const pattern = new RegExp(check.pattern.source, check.pattern.flags.includes("g") ? check.pattern.flags : check.pattern.flags + "g");
-    for (const match of code.matchAll(pattern)) {
-      const line = lineOf(match.index ?? 0);
-      if (findings.some((f) => f.line === line && f.category === check.category)) continue;
-      findings.push({
-        severity: check.severity,
-        category: check.category,
-        description: check.description,
-        file: filePath,
-        line,
-        snippet: lines[line - 1]?.trim().slice(0, 120),
-      });
-    }
-  }
-  return findings;
 }
 
 /** Scannable files under `dir`, skipping dependency and build folders. Counts folders it could not list. */
@@ -314,15 +212,17 @@ export function analyzeServerSource(serverName: string, sourcePath: string): Sta
   const filesToScan = stat.isDirectory() ? walkDir(sourcePath, unreadable) : [sourcePath];
 
   const allFindings: StaticFinding[] = [];
+  const incomplete: string[] = [];
   let scannedCount = 0;
   for (const file of filesToScan) {
-    const findings = scanFile(file);
-    if (findings === null) {
+    const scan = scanFile(file);
+    if (scan === null) {
       unreadable.push(file);
       continue;
     }
     scannedCount += 1;
-    allFindings.push(...findings);
+    if (!scan.complete) incomplete.push(file);
+    allFindings.push(...scan.findings);
   }
   if (scannedCount === 0) {
     const why = filesToScan.length === 0 ? "no source files found" : `none of the ${filesToScan.length} source file(s) could be read`;
@@ -348,6 +248,7 @@ export function analyzeServerSource(serverName: string, sourcePath: string): Sta
   }
   if (count("info") > 0) summary += ` ${count("info")} external URL(s) noted.`;
   if (unreadable.length > 0) summary += ` ${unreadable.length} file(s) or folder(s) could not be read and were not scanned.`;
+  if (incomplete.length > 0) summary += ` ${incomplete.length} file(s) took longer than ${FILE_SCAN_BUDGET_MS / 1000} s and were only partly scanned.`;
 
   return {
     serverName,
@@ -357,6 +258,7 @@ export function analyzeServerSource(serverName: string, sourcePath: string): Sta
     summary,
     riskLevel,
     reason: unreadable.length > 0 ? `not read: ${unreadable.slice(0, 5).join(", ")}${unreadable.length > 5 ? ", ..." : ""}` : undefined,
+    incompleteFiles: incomplete.length > 0 ? incomplete : undefined,
   };
 }
 

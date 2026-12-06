@@ -1,0 +1,283 @@
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  font-family: var(--vscode-font-family, 'Segoe UI', sans-serif);
+  font-size: var(--vscode-font-size, 12px);
+  color: var(--vscode-foreground);
+  background: var(--vscode-sideBar-background, #1e1e1e);
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* ── Toolbar ─────────────────────────────────────── */
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  background: var(--vscode-sideBarSectionHeader-background, #252526);
+  border-bottom: 1px solid var(--vscode-panel-border, #333);
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+.toolbar select, .toolbar button {
+  background: var(--vscode-dropdown-background, #3c3c3c);
+  color: var(--vscode-dropdown-foreground, #cccccc);
+  border: 1px solid var(--vscode-dropdown-border, #555);
+  border-radius: 3px;
+  padding: 2px 6px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.toolbar button:hover {
+  background: var(--vscode-button-hoverBackground, #4a4a4a);
+}
+
+.toolbar button.active {
+  background: var(--vscode-button-background, #0e639c);
+  color: var(--vscode-button-foreground, #fff);
+  border-color: var(--vscode-button-background, #0e639c);
+}
+
+.spacer { flex: 1; }
+
+/* ── Server health ────────────────────────────────── */
+.server-health {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--vscode-panel-border, #333);
+  flex-shrink: 0;
+  max-height: 120px;
+  overflow-y: auto;
+}
+
+.server-health-title {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--vscode-descriptionForeground, #888);
+  margin-bottom: 4px;
+}
+
+.server-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 0;
+  font-size: 11px;
+}
+
+.status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.status-dot.healthy { background: #4caf50; }
+.status-dot.degraded { background: #ff9800; }
+.status-dot.down { background: #f44336; box-shadow: 0 0 4px #f44336; }
+.status-dot.unknown { background: transparent; border: 1px solid #888; }
+
+.server-name { font-weight: 600; min-width: 80px; }
+.server-stats { color: var(--vscode-descriptionForeground, #888); font-size: 10px; }
+
+/* ── Empty / setup state ─────────────────────────── */
+.empty-state {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 20px;
+  text-align: center;
+  color: var(--vscode-descriptionForeground, #888);
+}
+
+.empty-state .title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--vscode-foreground);
+}
+
+.setup-btn {
+  background: var(--vscode-button-background, #0e639c) !important;
+  color: var(--vscode-button-foreground, #fff) !important;
+  border: none !important;
+  padding: 6px 14px !important;
+  border-radius: 3px;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+/* ── Traffic list ────────────────────────────────── */
+.traffic-list {
+  flex: 1;
+  overflow-y: auto;
+}
+
+.traffic-entry {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 3px 8px;
+  border-bottom: 1px solid var(--vscode-panel-border, #2a2a2a);
+  cursor: pointer;
+  font-size: 11px;
+  transition: background 0.1s;
+}
+
+.traffic-entry:hover {
+  background: var(--vscode-list-hoverBackground, #2a2d2e);
+}
+
+.traffic-entry.expanded {
+  background: var(--vscode-list-activeSelectionBackground, #094771);
+}
+
+.call-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  margin-top: 4px;
+  flex-shrink: 0;
+}
+.call-dot.success { background: #4caf50; }
+.call-dot.error { background: #f44336; }
+.call-dot.slow { background: #ff9800; }
+.call-dot.pending { background: #888; }
+
+.call-time {
+  color: var(--vscode-descriptionForeground, #888);
+  min-width: 56px;
+  flex-shrink: 0;
+}
+
+.call-server {
+  font-weight: 600;
+  min-width: 70px;
+  flex-shrink: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.call-method {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--vscode-symbolIcon-methodForeground, #b180d7);
+}
+
+.call-latency {
+  min-width: 50px;
+  text-align: right;
+  color: var(--vscode-descriptionForeground, #888);
+  flex-shrink: 0;
+}
+.call-latency.slow { color: #ff9800; }
+.call-latency.error { color: #f44336; }
+
+/* ── Expanded detail ────────────────────────────── */
+.call-detail {
+  display: none;
+  padding: 6px 8px 8px 20px;
+  background: var(--vscode-textCodeBlock-background, #1a1a1a);
+  border-bottom: 1px solid var(--vscode-panel-border, #333);
+}
+
+.call-detail.visible { display: block; }
+
+.detail-section {
+  margin-bottom: 6px;
+}
+
+.detail-label {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--vscode-descriptionForeground, #888);
+  margin-bottom: 2px;
+}
+
+.detail-json {
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: 10px;
+  color: var(--vscode-textPreformat-foreground, #d7ba7d);
+  white-space: pre-wrap;
+  word-break: break-all;
+  max-height: 150px;
+  overflow-y: auto;
+  background: var(--vscode-editor-background, #1e1e1e);
+  padding: 4px 6px;
+  border-radius: 2px;
+  border: 1px solid var(--vscode-panel-border, #333);
+}
+
+.detail-error {
+  color: #f44336;
+}
+
+.detail-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.detail-actions button {
+  font-size: 10px;
+  padding: 2px 8px;
+}
+
+/* ── Scrollbar ─────────────────────────────────── */
+::-webkit-scrollbar { width: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--vscode-scrollbarSlider-background, #444); border-radius: 3px; }
+
+/* Hidden until the script shows them (it sets element.style.display). Id
+   selectors outrank the class rules above; the script's inline style outranks
+   these. The page's CSP has no 'unsafe-inline', so styles live here, not in
+   style attributes. */
+#server-health,
+#static-analysis,
+#passive-state,
+#traffic-list {
+  display: none;
+}
+
+#empty-state-msg {
+  margin-bottom: 10px;
+  line-height: 1.5;
+}
+
+#empty-state-sub,
+#passive-state .passive-hint {
+  font-size: 10px;
+  color: var(--vscode-descriptionForeground);
+  line-height: 1.5;
+  text-align: center;
+}
+
+#empty-state-sub {
+  margin-top: 8px;
+  max-width: 220px;
+}
+
+#passive-state .passive-hint {
+  max-width: 240px;
+}
+
+#passive-state .title {
+  color: #4ec9b0;
+}
+
+#passive-detail {
+  margin-bottom: 8px;
+  line-height: 1.5;
+  text-align: center;
+  max-width: 240px;
+}

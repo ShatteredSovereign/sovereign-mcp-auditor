@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src {{cspSource}}; script-src 'nonce-{{nonce}}';">
+  <title>MCP Auditor</title>
+  <link rel="stylesheet" href="{{styleUri}}">
+</head>
+<body data-slow-call-ms="{{slowCallThresholdMs}}">
+
+<div class="toolbar">
+  <select id="filter-server" title="Filter by server">
+    <option value="all">All Servers</option>
+  </select>
+  <select id="filter-type" title="Filter by type">
+    <option value="all">All</option>
+    <option value="errors">Errors Only</option>
+    <option value="slow">Slow Only</option>
+  </select>
+  <div class="spacer"></div>
+  <button id="btn-pause" title="Pause traffic capture">Pause</button>
+  <button id="btn-clear" title="Clear traffic log">Clear</button>
+</div>
+
+<div class="server-health" id="server-health">
+  <div class="server-health-title">Server Health</div>
+  <div id="server-rows"></div>
+</div>
+
+<div class="empty-state" id="empty-state">
+  <div class="title">MCP Traffic Inspector</div>
+  <div id="empty-state-msg">
+    Ready to monitor MCP traffic.
+  </div>
+  <button class="setup-btn" id="btn-enable">Enable Monitoring</button>
+  <div id="empty-state-sub">
+    Tracks calls between your AI tool and the MCP servers in your config.
+  </div>
+</div>
+
+<div class="server-health" id="static-analysis">
+  <div class="server-health-title">Static Analysis</div>
+  <div id="static-rows"></div>
+</div>
+
+<div class="empty-state" id="passive-state">
+  <div class="title">● Monitoring Active</div>
+  <div id="passive-detail">
+    Watching for MCP traffic.<br>No calls recorded yet.
+  </div>
+  <div class="passive-hint">
+    Traffic appears here when your AI tool calls an MCP server.
+    If the tool was already running, restart it so its servers relaunch through the auditor.
+  </div>
+</div>
+
+<div class="traffic-list" id="traffic-list"></div>
+
+<script nonce="{{nonce}}" src="{{scriptUri}}"></script>
+</body>
+</html>
