@@ -2,7 +2,18 @@
 
 ## Unreleased
 
+### Added
+- **Command-line scan.** `node out/cli.js scan [--workspace <dir>] [--json] [--no-global]` (from a clone, after `npm ci && npm run build`; `npm run scan` and a `bin` entry for `npm link` too) runs the extension's static analysis over every discovered MCP config with plain Node and no VS Code. It is read-only, prints text or JSON, and exits 0 (nothing critical or high), 1 (critical or high finding), 2 (usage error) or 3 (some config files could not be read). It never prints environment values, arguments, headers or URL credentials and queries, redacts hardcoded-credential snippets, shows hidden characters in names as visible markers, and does not follow a workspace config to sources or files outside the workspace. Nothing is published to npm.
+- **More harnesses, read only (CLI).** The scan also reads Claude Code (`.mcp.json`; user and local scope in `~/.claude.json`, following `CLAUDE_CONFIG_DIR`; `managed-mcp.json` and `managedMcpServers` in `managed-settings.json`), Windsurf (`~/.codeium/<channel>/mcp_config.json`, including `serverUrl`), Devin (`.devin/mcp_config.json`, `.devin/mcp_config.local.json`, the user `mcp_config.json`), OpenClaw (`openclaw.json` `mcp.servers`, JSON5, following `OPENCLAW_CONFIG_PATH`, `OPENCLAW_STATE_DIR` and `OPENCLAW_HOME`) and Hermes Agent (`config.yaml` `mcp_servers`, following `HERMES_HOME`). Locations come from each tool's documentation, linked in the README. Transports are read from `type` or `transport`, including `streamable-http`. The extension's Enable Monitoring still reads, rewrites and scans only the Cursor, VS Code and Claude Desktop files.
+- A dependency-free JSON5 reader and a reader for the plain YAML subset Hermes documents. A Hermes `mcp_servers` section that uses anchors, aliases, tags, block scalars or values that run over several lines is reported as not read rather than guessed at, and an OpenClaw server list moved out with `$include` is reported, not followed.
+
+### Fixed
+- A JSON config file nested thousands of levels deep was skipped with a bare "Maximum call stack size exceeded" error. The JSONC, JSON5 and YAML readers now stop at 1,000 levels of nesting with a syntax error that gives the line and column. (Plain JSON is read with `JSON.parse`, which has no such problem.)
+- A server named `__proto__` was dropped from the parsed config, so it was never wrapped or scanned. Keys are now always kept as ordinary properties.
+
 ### Changed
+- A workspace MCP config file that is a link to a file outside the workspace is no longer read or rewritten. A config that is not a regular file, or is over 64 MiB, is skipped and named in the warning.
+- Plain-JSON config files are parsed with `JSON.parse` first, which is faster and uses far less memory on large files. Files with comments or trailing commas still go through the JSONC reader.
 - Install and support docs no longer point at the VS Code Marketplace. The extension is installed from this repository: clone, `npm ci`, `npm run package`, then `code --install-extension` (or **Extensions: Install from VSIX…**). There is no pre-built GitHub Release download yet.
 
 ## 0.1.4 (2026-12-05)

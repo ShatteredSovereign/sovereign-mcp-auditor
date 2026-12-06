@@ -47,8 +47,16 @@ export class JsoncError extends Error {
 
 const NUMBER = /-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/y;
 
+/**
+ * Objects and arrays nested deeper than this are a syntax error. Real config
+ * files nest a handful of levels; a file built to nest thousands deep would
+ * otherwise overflow the stack of this recursive parser.
+ */
+export const MAX_NESTING = 1000;
+
 class Parser {
   private pos = 0;
+  private depth = 0;
 
   constructor(private readonly text: string) {}
 
@@ -90,8 +98,7 @@ class Parser {
 
   private parseValue(): JsoncNode {
     const ch = this.text[this.pos];
-    if (ch === "{") return this.parseObject();
-    if (ch === "[") return this.parseArray();
+    if (ch === "{" || ch === "[") return this.parseNested(ch);
     if (ch === '"') return this.parseString();
     if (ch === "-" || (ch >= "0" && ch <= "9")) return this.parseNumber();
     for (const [word, value] of [["true", true], ["false", false], ["null", null]] as const) {
@@ -138,6 +145,13 @@ class Parser {
     const offset = this.pos;
     this.pos += match[0].length;
     return { type: "number", offset, length: match[0].length, value: Number(match[0]) };
+  }
+
+  private parseNested(open: "{" | "["): JsoncNode {
+    if (++this.depth > MAX_NESTING) this.fail(`Nested more than ${MAX_NESTING} levels deep`);
+    const node = open === "{" ? this.parseObject() : this.parseArray();
+    this.depth--;
+    return node;
   }
 
   private parseObject(): JsoncNode {
@@ -194,15 +208,25 @@ export function parseJsoncTree(text: string): JsoncNode {
   return new Parser(text).parseDocument();
 }
 
-/** The plain JavaScript value of a node. A repeated object key keeps its last value, as `JSON.parse` does. */
+/**
+ * The plain JavaScript value of a node. A repeated object key keeps its last
+ * value, as `JSON.parse` does. A `"__proto__"` key becomes an ordinary own
+ * property, as with `JSON.parse`, so a server named `__proto__` cannot hide
+ * from `Object.entries` (plain assignment would set the prototype instead).
+ */
 export function nodeValue(node: JsoncNode): unknown {
   if (node.type === "object") {
     const result: Record<string, unknown> = {};
-    for (const property of node.properties ?? []) result[property.key] = nodeValue(property.value);
+    for (const property of node.properties ?? []) setOwn(result, property.key, nodeValue(property.value));
     return result;
   }
   if (node.type === "array") return (node.items ?? []).map(nodeValue);
   return node.value;
+}
+
+/** Set `key` on `target` as an own, enumerable property, even for `"__proto__"`. */
+export function setOwn(target: Record<string, unknown>, key: string, value: unknown): void {
+  Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true });
 }
 
 /**

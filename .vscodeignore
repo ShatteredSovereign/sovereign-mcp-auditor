@@ -22,6 +22,11 @@ out/packagingRules.*
 out/testSupport.*
 out/integrationHarness.*
 out/testVscode.*
+# The command-line scanner is run from a clone (node out/cli.js), not from the extension.
+out/cli.*
+out/cliArgs.*
+out/scan.*
+out/scanReport.*
 
 # Repo files that are not part of the product
 package-lock.json

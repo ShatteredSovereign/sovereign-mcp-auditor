@@ -29,9 +29,13 @@ function hasStdioServer(config: McpConfig): boolean {
   return config.servers.some((s) => s.transport === "stdio" && !!s.command);
 }
 
-/** Split `configs` by scope. Files with no stdio server are dropped: there is nothing to rewrite in them. */
+/**
+ * Split `configs` by scope. Files with no stdio server are dropped: there is
+ * nothing to rewrite in them. So are read-only files (other harnesses' configs,
+ * see configSources.ts): the CLI scans them; Enable Monitoring never rewrites them.
+ */
 export function selectConfigs(configs: readonly McpConfig[], scope: ScopeSetting): ScopeSelection {
-  const withStdio = configs.filter(hasStdioServer);
+  const withStdio = configs.filter((c) => c.rewritable && hasStdioServer(c));
   if (scope === "workspaceAndGlobal") return { selected: withStdio, skippedGlobal: [] };
   return {
     selected: withStdio.filter((c) => c.scope === "workspace"),

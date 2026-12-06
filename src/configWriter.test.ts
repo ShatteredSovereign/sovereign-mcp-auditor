@@ -37,7 +37,7 @@ function configFor(file: string, source: McpConfigSource, mapKey = "mcpServers")
     raw: entry,
     path: [mapKey, name],
   }));
-  return { servers, filePath: file, source, scope: "workspace", label: source, raw, text };
+  return { servers, filePath: file, source, scope: "workspace", label: source, harness: "test", format: "jsonc", rewritable: true, raw, text };
 }
 
 /** The journal record enabling would write for `config` after `result`. */
@@ -109,6 +109,9 @@ describe("rewriteForProxy", () => {
       source: "cursor-mcp",
       scope: "workspace",
       label: "Cursor workspace mcp.json",
+      harness: "Cursor",
+      format: "jsonc",
+      rewritable: true,
       raw,
       text: fs.readFileSync(file, "utf-8"),
     };

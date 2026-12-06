@@ -3,12 +3,15 @@ import type { McpConfig } from "./configFile";
 import type { ConfigScope, McpConfigSource } from "./configSources";
 import { alreadyConfirmed, describeRewrite, scopeSettingFrom, selectConfigs } from "./monitoringScope";
 
-function config(filePath: string, source: McpConfigSource, scope: ConfigScope, servers: Array<{ name: string; command?: string; url?: string }>): McpConfig {
+function config(filePath: string, source: McpConfigSource, scope: ConfigScope, servers: Array<{ name: string; command?: string; url?: string }>, rewritable = true): McpConfig {
   return {
     filePath,
     source,
     scope,
     label: source,
+    harness: "test",
+    format: "jsonc",
+    rewritable,
     raw: {},
     text: "{}",
     servers: servers.map((s) => ({ name: s.name, transport: s.command ? "stdio" : "http", command: s.command, url: s.url, source, raw: {}, path: ["x", s.name] })),
@@ -19,7 +22,15 @@ const workspace = config("/w/.vscode/mcp.json", "vscode-mcp", "workspace", [{ na
 const httpOnly = config("/w/.cursor/mcp.json", "cursor-mcp", "workspace", [{ name: "remote", url: "https://example.com" }]);
 const claude = config("/h/claude.json", "claude-desktop", "global", [{ name: "notes", command: "uvx" }]);
 
+const claudeCode = config("/w/.mcp.json", "claude-code-project", "workspace", [{ name: "db", command: "node" }], false);
+const windsurf = config("/h/.codeium/windsurf/mcp_config.json", "windsurf", "global", [{ name: "git", command: "uvx" }], false);
+
 describe("selectConfigs", () => {
+  it("never selects read-only files from other harnesses, whatever the scope setting", () => {
+    expect(selectConfigs([workspace, claudeCode, windsurf], "workspaceAndGlobal")).toEqual({ selected: [workspace], skippedGlobal: [] });
+    expect(selectConfigs([workspace, claudeCode, windsurf], "workspace")).toEqual({ selected: [workspace], skippedGlobal: [] });
+  });
+
   it("rewrites only workspace files by default and names the global ones it skips", () => {
     expect(selectConfigs([workspace, httpOnly, claude], "workspace")).toEqual({ selected: [workspace], skippedGlobal: [claude] });
   });

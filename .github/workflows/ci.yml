@@ -31,6 +31,8 @@ jobs:
         run: npm test
       - name: Package check (vsce ls; fails on a missing proxy or a forbidden file)
         run: npm run check:package
+      - name: CLI smoke (plain Node, no VS Code; read-only scan of a fixture workspace)
+        run: node scripts/check-cli.mjs
 
   e2e:
     # Installs the packaged .vsix into a fresh VS Code and drives it (see test/e2e/run.mjs).

@@ -10,13 +10,13 @@ import * as net from "net";
 import * as os from "os";
 import * as path from "path";
 import { AuditorPanel } from "./auditorPanel";
-import { lastConfigProblems, readAllMcpConfigs, setEditorUserDir, McpConfig } from "./configReader";
+import { lastConfigProblems, readAllMcpConfigs, setEditorUserDir, workspaceRoot, McpConfig } from "./configReader";
 import { restoreSessionFile, rewriteForProxy, unwrapLeftovers, type RestoreOutcome, type RewriteResult } from "./configWriter";
 import { alreadyConfirmed, describeRewrite, scopeSettingFrom, selectConfigs } from "./monitoringScope";
 import { isProcessAlive, journalPathFor, loadSessions, removeJournal, saveSession, withFile, type Session } from "./session";
 import { globalTrafficLog, TrafficLog } from "./trafficLog";
-import { analyzeServerSource, notScanned, type StaticAnalysisResult } from "./staticAnalyzer";
-import { pickSourcePath } from "./sourcePath";
+import type { StaticAnalysisResult } from "./staticAnalyzer";
+import { auditServer } from "./serverAudit";
 import { startEgressMonitoring, stopEgressMonitoring, registerServerPid } from "./egressMonitor";
 import { locateProxyScript } from "./proxyLocator";
 import { parseProxyMessage, type ProxyMessage } from "./proxyMessages";
@@ -498,20 +498,10 @@ function reportConfigProblems(): void {
 }
 
 async function runStaticAnalysis(configs: McpConfig[]): Promise<void> {
-  const allServers = configs.flatMap((c) => c.servers);
-  for (const server of allServers) {
+  const context = { workspaceRoot: workspaceRoot(), platform: process.platform };
+  for (const config of configs) for (const server of config.servers) {
     if (server.transport !== "stdio" || !server.command) continue;
-
-    const raw = (server.raw ?? {}) as Record<string, unknown>;
-    const folders = vscode.workspace.workspaceFolders;
-    const pick = pickSourcePath(server.command, server.args ?? [], {
-      cwd: typeof raw.cwd === "string" ? raw.cwd : undefined,
-      workspaceRoot: folders && folders.length > 0 ? folders[0].uri.fsPath : undefined,
-      platform: process.platform,
-    });
-    const result = pick.kind === "path"
-      ? analyzeServerSource(server.name, pick.path)
-      : notScanned(server.name, [server.command, ...(server.args ?? [])].join(" "), pick.reason);
+    const result = auditServer(server, config.scope, context);
 
     if (result.riskLevel === "critical" || result.riskLevel === "high") {
       const action = await vscode.window.showWarningMessage(
