@@ -1,0 +1,11 @@
+{
+  "name": "auditor-e2e-driver",
+  "displayName": "Sovereign MCP Auditor end-to-end driver",
+  "description": "Test-only extension that drives the installed auditor. Never packaged.",
+  "version": "0.0.0",
+  "private": true,
+  "publisher": "test",
+  "engines": { "vscode": "^1.85.0" },
+  "main": "./index.js",
+  "activationEvents": []
+}

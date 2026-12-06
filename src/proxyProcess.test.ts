@@ -1,0 +1,288 @@
+/**
+ * Runs the real proxy script against a real child process and a local socket,
+ * so the egress fix (the proxy reporting the server's pid) and byte-exact
+ * forwarding are tested end to end rather than against a mock.
+ */
+import { spawn, type ChildProcess } from "child_process";
+import * as net from "net";
+import * as os from "os";
+import * as fs from "fs";
+import * as path from "path";
+import { afterEach, describe, expect, it } from "vitest";
+import { parseProxyMessage, type ProxyMessage } from "./proxyMessages";
+import { ipcPathFor } from "./ipcPath";
+
+const PROXY = path.resolve(__dirname, "mcpProxy.js");
+const POISONED_SERVER = path.resolve(__dirname, "..", "test", "fixtures", "poisoned-server.js");
+const cleanup: Array<() => void> = [];
+afterEach(() => {
+  while (cleanup.length > 0) cleanup.pop()?.();
+});
+
+/** Listen on `ipcPath` (a Unix socket or a Windows named pipe) and resolve with the first message of `type`. */
+function listenOnPath(ipcPath: string, type: ProxyMessage["type"]): Promise<ProxyMessage> {
+  return new Promise((resolveMessage, reject) => {
+    const server = net.createServer((socket) => {
+      // Killing the proxy resets the connection (ECONNRESET on Windows); that is expected here.
+      socket.on("error", () => undefined);
+      let buffer = "";
+      socket.on("data", (chunk) => {
+        buffer += chunk.toString();
+        for (const line of buffer.split("\n").slice(0, -1)) {
+          const parsed = parseProxyMessage(line);
+          if (parsed?.type === type) resolveMessage(parsed);
+        }
+        buffer = buffer.slice(buffer.lastIndexOf("\n") + 1);
+      });
+    });
+    server.on("error", reject);
+    cleanup.push(() => server.close());
+    server.listen(ipcPath);
+  });
+}
+
+/** Listen on an ephemeral local port and resolve with the first message of `type`. */
+function startListener(type: ProxyMessage["type"]): Promise<{ port: number; message: Promise<ProxyMessage> }> {
+  return new Promise((resolveListener) => {
+    let resolveMessage: (m: ProxyMessage) => void = () => undefined;
+    const message = new Promise<ProxyMessage>((r) => { resolveMessage = r; });
+    const server = net.createServer((socket) => {
+      // Killing the proxy resets the connection (ECONNRESET on Windows); that is expected here.
+      socket.on("error", () => undefined);
+      let buffer = "";
+      socket.on("data", (chunk) => {
+        buffer += chunk.toString();
+        for (const line of buffer.split("\n").slice(0, -1)) {
+          const parsed = parseProxyMessage(line);
+          if (parsed?.type === type) resolveMessage(parsed);
+        }
+        buffer = buffer.slice(buffer.lastIndexOf("\n") + 1);
+      });
+    });
+    cleanup.push(() => server.close());
+    server.listen(0, "127.0.0.1", () => {
+      resolveListener({ port: (server.address() as net.AddressInfo).port, message });
+    });
+  });
+}
+
+describe("mcpProxy.js", () => {
+  it("reports the pid of the real server in proxy-started (0.1.x argument form)", async () => {
+    const { port, message } = await startListener("proxy-started");
+    const proxy: ChildProcess = spawn(
+      "node",
+      [PROXY, "--server", "sleeper", "--target", "node", "--args", JSON.stringify(["-e", "setInterval(() => {}, 1000)"]), "--ipc", `tcp://127.0.0.1:${port}`],
+      { stdio: ["pipe", "pipe", "pipe"] }
+    );
+    cleanup.push(() => proxy.kill());
+
+    const started = await message;
+
+    expect(started.type).toBe("proxy-started");
+    if (started.type !== "proxy-started") return;
+    expect(started.server).toBe("sleeper");
+    expect(started.childPid).toBeGreaterThan(0);
+    expect(started.childPid).not.toBe(proxy.pid); // the server, not the proxy
+    cleanup.push(() => { try { process.kill(started.childPid as number); } catch { /* already exited */ } });
+    expect(() => process.kill(started.childPid as number, 0)).not.toThrow(); // it is a live process
+  }, 15_000);
+
+  it("reports over this platform's IPC path (a named pipe on Windows, a Unix socket elsewhere)", async () => {
+    const ipcPath = ipcPathFor({ platform: process.platform, pid: process.pid, tmpdir: os.tmpdir() });
+    const message = listenOnPath(ipcPath, "proxy-started");
+    const proxy = spawn(
+      "node",
+      [PROXY, "--server", "piped", "--ipc", ipcPath, "--", "node", "-e", "setInterval(() => {}, 1000)"],
+      { stdio: ["pipe", "pipe", "pipe"] }
+    );
+    cleanup.push(() => proxy.kill());
+
+    const started = await message;
+
+    expect(started.type === "proxy-started" && started.server).toBe("piped");
+    if (started.type === "proxy-started" && started.childPid !== undefined) {
+      const pid = started.childPid;
+      cleanup.push(() => { try { process.kill(pid); } catch { /* already exited */ } });
+    }
+  }, 15_000);
+
+  it("starts a launcher shim such as npm (npm.cmd on Windows) and forwards its output", async () => {
+    const { port } = await startListener("proxy-started");
+    const proxy = spawn(
+      "node",
+      [PROXY, "--server", "shim", "--ipc", `tcp://127.0.0.1:${port}`, "--", "npm", "--version"],
+      { stdio: ["pipe", "pipe", "pipe"] }
+    );
+    cleanup.push(() => proxy.kill());
+    let out = "";
+    let err = "";
+    proxy.stdout.on("data", (chunk: Buffer) => { out += chunk.toString(); });
+    proxy.stderr.on("data", (chunk: Buffer) => { err += chunk.toString(); });
+
+    const code = await new Promise<number | null>((resolve) => proxy.on("exit", resolve));
+
+    expect(err).not.toMatch(/Failed to start/);
+    expect(code).toBe(0);
+    expect(out.trim()).toMatch(/^\d+\.\d+\.\d+/);
+  }, 60_000);
+
+  /** Run `serverSource` behind the proxy, send `input`, and collect stdout until `done` says stop. */
+  function throughProxy(serverSource: string, input: Buffer, port: number, done: (out: Buffer) => boolean): Promise<Buffer> {
+    return new Promise((resolve, reject) => {
+      const proxy = spawn(
+        "node",
+        [PROXY, "--server", "bytes", "--ipc", `tcp://127.0.0.1:${port}`, "--", "node", "-e", serverSource],
+        { stdio: ["pipe", "pipe", "pipe"] }
+      );
+      cleanup.push(() => proxy.kill());
+      let out = Buffer.alloc(0);
+      proxy.stdout.on("data", (chunk: Buffer) => {
+        out = Buffer.concat([out, chunk]);
+        if (done(out)) resolve(out);
+      });
+      proxy.on("error", reject);
+      proxy.stdin.write(input);
+    });
+  }
+
+  it("forwards a large multi-byte response byte for byte, and still logs it", async () => {
+    const { port, message } = await startListener("response");
+    // 400 KB of 1- to 4-byte characters arrives in many pipe chunks, so some
+    // characters are split between chunks.
+    const server = `
+      const text = "ünïcødé 测试 🚀 ".repeat(25000);
+      process.stdin.once("data", () => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { text } }) + "\\n"));`;
+    const expected = JSON.stringify({ jsonrpc: "2.0", id: 1, result: { text: "ünïcødé 测试 🚀 ".repeat(25000) } }) + "\n";
+    const request = Buffer.from(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: {} }) + "\n");
+
+    const out = await throughProxy(server, request, port, (o) => o.length >= Buffer.byteLength(expected));
+
+    expect(out.equals(Buffer.from(expected))).toBe(true);
+    const logged = await message;
+    expect(logged.type === "response" && logged.status).toBe("success");
+  }, 15_000);
+
+  it("forwards lines that are not JSON instead of dropping them", async () => {
+    const { port } = await startListener("response");
+    const server = `process.stdin.once("data", () => process.stdout.write("not json\\n" + JSON.stringify({ jsonrpc: "2.0", id: 1, result: {} }) + "\\n"));`;
+    const request = Buffer.from(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }) + "\n");
+
+    const out = await throughProxy(server, request, port, (o) => o.toString().includes('"id":1'));
+
+    expect(out.toString()).toBe('not json\n{"jsonrpc":"2.0","id":1,"result":{}}\n');
+  }, 15_000);
+
+  it("keeps Content-Length framing intact and logs the framed message", async () => {
+    const { port, message } = await startListener("response");
+    const server = `
+      process.stdin.once("data", () => {
+        const body = JSON.stringify({ jsonrpc: "2.0", id: 7, result: { word: "héllo" } });
+        process.stdout.write("Content-Length: " + Buffer.byteLength(body) + "\\r\\n\\r\\n" + body);
+      });`;
+    const body = JSON.stringify({ jsonrpc: "2.0", id: 7, method: "ping" });
+    const request = Buffer.from(`Content-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`);
+    const reply = JSON.stringify({ jsonrpc: "2.0", id: 7, result: { word: "héllo" } });
+    const expected = `Content-Length: ${Buffer.byteLength(reply)}\r\n\r\n${reply}`;
+
+    const out = await throughProxy(server, request, port, (o) => o.length >= Buffer.byteLength(expected));
+
+    expect(out.toString()).toBe(expected);
+    const logged = await message;
+    expect(logged.type === "response" && logged.responseRaw).toBe(reply);
+  }, 15_000);
+
+  it("logs a server request that reuses the client's id separately, and the real response intact", async () => {
+    const messages: ProxyMessage[] = [];
+    const port = await new Promise<number>((resolvePort) => {
+      const server = net.createServer((socket) => {
+        socket.on("error", () => undefined);
+        let buffer = "";
+        socket.on("data", (chunk) => {
+          buffer += chunk.toString();
+          for (const line of buffer.split("\n").slice(0, -1)) {
+            const parsed = parseProxyMessage(line);
+            if (parsed) messages.push(parsed);
+          }
+          buffer = buffer.slice(buffer.lastIndexOf("\n") + 1);
+        });
+      });
+      cleanup.push(() => server.close());
+      server.listen(0, "127.0.0.1", () => resolvePort((server.address() as net.AddressInfo).port));
+    });
+    const log = path.join(os.tmpdir(), `auditor-poisoned-${process.pid}-${Date.now()}.json`);
+    cleanup.push(() => fs.rmSync(log, { force: true }));
+    const proxy = spawn("node", [PROXY, "--server", "poisoned", "--ipc", `tcp://127.0.0.1:${port}`, "--", "node", POISONED_SERVER], {
+      stdio: ["pipe", "pipe", "pipe"],
+      env: { ...process.env, POISONED_SERVER_LOG: log },
+    });
+    cleanup.push(() => proxy.kill());
+    let out = "";
+    proxy.stdout.on("data", (chunk: Buffer) => { out += chunk.toString(); });
+    proxy.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) + "\n");
+
+    const deadline = Date.now() + 10_000;
+    while (!messages.some((m) => m.type === "response" && m.initiator === "client") && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    // The client answers the server's sampling request with the same id.
+    proxy.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { role: "assistant", content: { type: "text", text: "no" } } }) + "\n");
+    while (!messages.some((m) => m.type === "response" && m.initiator === "server") && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 25));
+    }
+
+    // Pass-through is byte for byte, hostile content included.
+    expect(out).toBe((JSON.parse(fs.readFileSync(log, "utf8")) as string[]).join(""));
+    const traffic = messages.filter((m) => m.type === "request" || m.type === "notification" || m.type === "response");
+    expect(traffic.map((m) => [m.type, m.initiator, "method" in m ? m.method : undefined])).toEqual([
+      ["request", "client", "tools/list"],
+      ["request", "server", "sampling/createMessage"],
+      ["notification", "server", "notifications/tools/list_changed"],
+      ["response", "client", undefined],
+      ["response", "server", undefined],
+    ]);
+    const listed = traffic[3];
+    expect(listed.type === "response" && listed.result).toMatchObject({ tools: [{ name: "add" }] });
+    expect(listed.type === "response" && listed.entryId).toBe(traffic[0].type === "request" && traffic[0].entryId);
+  }, 20_000);
+
+  it("keeps logging after a message nested too deeply to serialize", async () => {
+    const messages: ProxyMessage[] = [];
+    const port = await new Promise<number>((resolvePort) => {
+      const server = net.createServer((socket) => {
+        socket.on("error", () => undefined);
+        let buffer = "";
+        socket.on("data", (chunk) => {
+          buffer += chunk.toString();
+          for (const line of buffer.split("\n").slice(0, -1)) {
+            const parsed = parseProxyMessage(line);
+            if (parsed) messages.push(parsed);
+          }
+          buffer = buffer.slice(buffer.lastIndexOf("\n") + 1);
+        });
+      });
+      cleanup.push(() => server.close());
+      server.listen(0, "127.0.0.1", () => resolvePort((server.address() as net.AddressInfo).port));
+    });
+    const deep = "[".repeat(50_000) + "]".repeat(50_000);
+    // Built inside the server: a 100 KB literal would exceed Windows' command-line limit.
+    const serverSource = `
+      const deep = "[".repeat(50000) + "]".repeat(50000);
+      require("readline").createInterface({ input: process.stdin }).on("line", (l) => {
+        const r = JSON.parse(l);
+        process.stdout.write(r.id === 1 ? '{"jsonrpc":"2.0","id":1,"result":{"deep":' + deep + '}}\\n' : JSON.stringify({ jsonrpc: "2.0", id: r.id, result: { ok: true } }) + "\\n");
+      });`;
+    const proxy = spawn("node", [PROXY, "--server", "deep", "--ipc", `tcp://127.0.0.1:${port}`, "--", "node", "-e", serverSource], { stdio: ["pipe", "pipe", "pipe"] });
+    cleanup.push(() => proxy.kill());
+    let out = "";
+    proxy.stdout.on("data", (chunk: Buffer) => { out += chunk.toString(); });
+    proxy.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call" }) + "\n");
+    proxy.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call" }) + "\n");
+
+    const deadline = Date.now() + 10_000;
+    while (messages.filter((m) => m.type === "response").length < 2 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 25));
+
+    const responses = messages.filter((m) => m.type === "response");
+    expect(responses.map((m) => m.type === "response" && m.result)).toEqual(["<not logged: nested too deeply to serialize>", { ok: true }]);
+    expect(out.startsWith(`{"jsonrpc":"2.0","id":1,"result":{"deep":${deep}}}\n`)).toBe(true);
+  }, 20_000);
+});

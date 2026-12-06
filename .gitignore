@@ -1,0 +1,7 @@
+node_modules/
+out/
+*.vsix
+.env
+.env.*
+.vscode-test/
+test/e2e/artifacts/

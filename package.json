@@ -1,0 +1,154 @@
+{
+  "name": "sovereign-mcp-auditor",
+  "displayName": "Sovereign MCP Auditor",
+  "description": "See exactly what your AI is doing with MCP \u2014 traffic inspector, error detection, and latency monitoring for all your MCP servers.",
+  "version": "0.1.4",
+  "publisher": "TylerTolbert",
+  "license": "MIT",
+  "icon": "media/icon.png",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Debuggers",
+    "AI",
+    "Other"
+  ],
+  "keywords": [
+    "mcp",
+    "model context protocol",
+    "cursor",
+    "ai",
+    "debug",
+    "inspector",
+    "proxy"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ShatteredSovereign/sovereign-mcp-auditor.git"
+  },
+  "bugs": {
+    "url": "https://github.com/ShatteredSovereign/sovereign-mcp-auditor/issues"
+  },
+  "homepage": "https://github.com/ShatteredSovereign/sovereign-mcp-auditor#readme",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "sovereign-mcp-auditor.openPanel",
+        "title": "Sovereign MCP Auditor: Open Traffic Inspector"
+      },
+      {
+        "command": "sovereign-mcp-auditor.enableMonitoring",
+        "title": "Sovereign MCP Auditor: Enable Monitoring"
+      },
+      {
+        "command": "sovereign-mcp-auditor.disableMonitoring",
+        "title": "Sovereign MCP Auditor: Disable Monitoring (Restore Config)"
+      },
+      {
+        "command": "sovereign-mcp-auditor.clearTraffic",
+        "title": "Sovereign MCP Auditor: Clear Traffic Log"
+      },
+      {
+        "command": "sovereign-mcp-auditor.forgetToolPins",
+        "title": "Sovereign MCP Auditor: Forget Accepted Tool Definitions"
+      },
+      {
+        "command": "sovereign-mcp-auditor.showToolDefinitions",
+        "title": "Sovereign MCP Auditor: Show Tool Definitions (Reveal Hidden Characters)"
+      },
+      {
+        "command": "sovereign-mcp-auditor.showAppResources",
+        "title": "Sovereign MCP Auditor: Show MCP App UI Resources"
+      }
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "sovereign-mcp-auditor",
+          "title": "MCP Auditor",
+          "icon": "media/mcp-icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "sovereign-mcp-auditor": [
+        {
+          "type": "webview",
+          "id": "sovereign-mcp-auditor.panel",
+          "name": "Traffic Inspector"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Sovereign MCP Auditor",
+      "properties": {
+        "sovereign-mcp-auditor.enabled": {
+          "type": "boolean",
+          "default": false,
+          "description": "Start monitoring when a window opens. The auditor never writes this setting itself; it remembers per workspace whether you left monitoring on."
+        },
+        "sovereign-mcp-auditor.configScope": {
+          "type": "string",
+          "enum": [
+            "workspace",
+            "workspaceAndGlobal"
+          ],
+          "default": "workspace",
+          "scope": "application",
+          "enumDescriptions": [
+            "Rewrite only the open workspace's MCP config files (.cursor/mcp.json, .vscode/mcp.json, .vscode/settings.json).",
+            "Also rewrite user-level files that affect every window and other apps: the editor's user mcp.json and settings.json, ~/.cursor/mcp.json and Claude Desktop's config."
+          ],
+          "markdownDescription": "Which MCP config files Enable Monitoring may rewrite. Global files are read either way, so skipped servers can be named. Can only be set in user settings, so a workspace cannot widen it."
+        },
+        "sovereign-mcp-auditor.confirmBeforeRewrite": {
+          "type": "boolean",
+          "default": true,
+          "scope": "application",
+          "markdownDescription": "Ask before rewriting config files, listing each one. Can only be set in user settings, so a workspace cannot turn the question off."
+        },
+        "sovereign-mcp-auditor.slowCallThresholdMs": {
+          "type": "number",
+          "default": 1000,
+          "description": "Latency (ms) at or above which a call is marked slow in the traffic inspector."
+        },
+        "sovereign-mcp-auditor.egressMonitorEnabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Monitor outbound network connections from local MCP servers. Alerts when a declared-local server phones home to an external address."
+        },
+        "sovereign-mcp-auditor.staticAnalysisEnabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Run static security analysis on MCP server source code before connecting. Flags over-privileged tools, shell execution, broad filesystem access, and hardcoded credentials."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run compile",
+    "compile": "tsc -p ./",
+    "check": "tsc --noEmit -p ./",
+    "watch": "tsc -watch -p ./",
+    "lint": "eslint src --max-warnings 0",
+    "test": "vitest run",
+    "check:package": "npm run compile && node scripts/check-package.mjs",
+    "test:e2e": "node test/e2e/run.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.0.0",
+    "@types/node": "^20.0.0",
+    "@types/vscode": "^1.85.0",
+    "@vscode/test-electron": "^3.1.0",
+    "eslint": "^9.0.0",
+    "playwright-core": "^1.65.2",
+    "typescript": "^5.3.0",
+    "typescript-eslint": "^8.0.0",
+    "vitest": "^4.1.6"
+  }
+}

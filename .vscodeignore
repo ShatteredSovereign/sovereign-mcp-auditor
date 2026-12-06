@@ -1,0 +1,45 @@
+# Whitelist model: ignore everything the build or the repo owns, then add back
+# what the extension needs at run time. `npm run check:package` verifies the
+# result with `vsce ls`; it fails on a missing proxy or a forbidden file.
+
+# Source and tooling
+.vscode/**
+.vscode-test/**
+.github/**
+.eslintrc.json
+eslint.config.*
+tsconfig.json
+vitest.config.*
+scripts/**
+docs/**
+test/**
+.editorconfig
+.gitignore
+**/*.ts
+**/*.map
+out/**/*.test.*
+out/packagingRules.*
+out/testSupport.*
+out/integrationHarness.*
+out/testVscode.*
+
+# Repo files that are not part of the product
+package-lock.json
+CHANGELOG.md
+*.vsix
+.env*
+**/.env*
+**/*.pem
+**/*.key
+
+# The proxy runs as a separate node process, so it ships as plain JavaScript.
+# Without this line the package has no proxy and monitoring cannot start.
+src/**
+!src/mcpProxy.js
+!src/proxySpawn.js
+!src/proxyArgs.js
+!src/jsonRpcFraming.js
+!src/rpcRouter.js
+
+# No bundled dependencies: the extension uses only Node built-ins at run time.
+node_modules/**

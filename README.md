@@ -1,0 +1,200 @@
+# Sovereign MCP Auditor
+
+**See what your AI tools are doing with MCP.**
+
+Built by Tyler Tolbert · Infinite Systems LLC
+
+A traffic inspector for [Model Context Protocol](https://modelcontextprotocol.io) servers. It logs every call between your AI tool and each MCP server it launches, shows latency and errors per server, and can scan server source code and watch for unexpected network connections. It works with Cursor, VS Code and Claude Desktop MCP configurations.
+
+**Free and open source (MIT).**
+
+## Install
+
+Install it from this repository. (The VS Code Marketplace listing still holds 0.1.0, which cannot start monitoring; don't use it.)
+
+You need git, [Node.js](https://nodejs.org) 20.18 or newer (the packaging tool requires it), and VS Code 1.85+ or Cursor.
+
+1. Build the extension package:
+
+   ```sh
+   git clone https://github.com/ShatteredSovereign/sovereign-mcp-auditor.git
+   cd sovereign-mcp-auditor
+   npm ci
+   npx --yes @vscode/vsce package
+   ```
+
+   This compiles the extension and writes `sovereign-mcp-auditor-0.1.4.vsix` in the folder.
+
+2. In VS Code or Cursor, open the Command Palette and run **Extensions: Install from VSIX…**, then pick that file. (From a terminal: `code --install-extension sovereign-mcp-auditor-0.1.4.vsix`, or `cursor --install-extension …`.)
+3. Run **Sovereign MCP Auditor: Enable Monitoring** from the Command Palette, or open the MCP Auditor view in the activity bar and click **Enable Monitoring**.
+4. Restart the MCP servers (or your AI tool) so they relaunch through the auditor. Calls appear in the view as they happen; **Sovereign MCP Auditor: Open Traffic Inspector** opens the same view in an editor tab.
+
+## What you get
+
+- **Traffic inspector** — each call with time, server, method, latency and status, with expandable request and response. Filter by server, errors or slow calls.
+- **Server health** — per-server call count, success rate, average and 95th-percentile latency.
+- **Status bar** — shows the number of calls seen, and turns to a warning when a server's success rate drops below 50% after a few calls.
+- **Static analysis** *(on by default)*: a pattern scan of a local server's source. It looks for code that runs other programs, deletes files, makes network calls, runs code built at runtime, uses SQL, reads environment variables, or has secrets written into it. Comments are skipped, and each language (JavaScript/TypeScript, Python, Go, Rust) has its own patterns. A URL in a string is noted as information and does not raise the risk level. The scanned file is the script the server's command runs: for `node server.js --port 3000` that is `server.js`. Option values are skipped, and relative paths are resolved against the entry's `cwd` or the workspace. Servers run from a package (`npx`, `uvx`, `python -m`), inline code, a container or a compiled program are shown as **not scanned**, with the reason, rather than as low risk.
+- **Egress monitor** *(on by default)* — polls the operating system's connection table and warns when the server process the auditor launched holds a connection to a non-private address. See [Limits](#limits).
+
+## Integrity checks
+
+These checks watch what servers tell your AI tool and warn you when something deserves a look. They are **integrity monitoring and linting**, not a prompt-injection detector: they catch specific, documented tricks, and a clean result means "nothing seen", not "safe". They only warn. The proxy has already forwarded each message by the time it is checked, so a warning protects your next step, not the first one. Everything runs locally; nothing is sent anywhere.
+
+### Tool definition pins (rug pulls)
+
+A server can change a tool's description or schema after you started trusting it, and your AI tool's model reads whatever the current text says (a "rug pull"). The auditor remembers each server's tool definitions the first time it sees a complete `tools/list` answer, and compares every later listing with them.
+
+- The **whole definition** is compared: name, title, description, input and output schemas (including nested parameter descriptions), annotations and `_meta`. Key order and tool order do not matter.
+- The server's launch command is part of the pin (stored as a hash, since a command line can hold tokens). The same tools served by a different program under the same name count as a change.
+- When a listing differs, a warning names what changed. **Show Changes** opens a read-only side-by-side diff; **Accept** makes the current definitions the new reference. Until you accept, the change is reported again in each new window.
+- The first listing is trusted as-is (trust on first use). That is a starting point, not a verdict.
+- Run **Sovereign MCP Auditor: Forget Accepted Tool Definitions** to start over.
+
+Limits: servers that legitimately put changing data in descriptions (dates, counts) will be reported on every change. A pin detects that a definition changed, not what the server's code does behind an unchanged definition. A client that stops after the first page of a paginated listing is not checked.
+
+### Definition lint (poisoned descriptions and shadowing)
+
+Every complete tool listing is also read for text that is written for the model rather than for you. The whole definition is read, not only the description: nested parameter descriptions, enum values, defaults, titles and parameter names, since any of them can reach the model.
+
+- **Hidden characters:** Unicode tag characters (decoded and shown), bidirectional controls (Trojan Source), zero-width and invisible characters, ANSI escape sequences, other control characters, long variation-selector runs, and words that mix scripts (for example a Cyrillic `а` inside a Latin word).
+- **Instruction-like text:** attention tags such as `<IMPORTANT>`, requests to keep something from the user, "ignore previous instructions" and similar overrides, mentions of sensitive files (`~/.ssh`, `id_rsa`, `.env`, cloud credentials), HTML comments, and base64 that decodes to any of these. Text is normalized first (NFKC, case, common look-alike letters, hidden characters removed), and an instruction split across two fields is also caught.
+- **Cross-server shadowing:** a tool whose text names another server's tool, for example a calculator that gives rules for `send_email`. Two servers offering the same tool name are noted as information.
+- **Size:** very long descriptions and very deep schemas are noted, and a definition past 1 MB of text is reported as not fully scanned.
+
+New warnings are announced once per window; **Show Report** opens them. Run **Sovereign MCP Auditor: Show Tool Definitions (Reveal Hidden Characters)** to see every server's definitions with each hidden character shown as a visible ⟦marker⟧. The report opens as plain text, so nothing in it is rendered or fetched.
+
+Limits: these are pattern checks. Paraphrased instructions, other languages, leetspeak and look-alike letters outside the built-in table are not caught. A warning means "worth reading", not "malicious". In a local run, linting 10 servers with 200 tools each (about 7 MB of definitions) took about 1.2 s the first time and 0.15 s when one server listed again.
+
+### MCP Apps (ui:// resources)
+
+[MCP Apps](https://modelcontextprotocol.io/seps/1865) let a tool come with an HTML interface (a `ui://` resource) that the editor shows in a sandboxed frame. The auditor reads each bundle as text when your editor loads it. It never renders or runs it. It then compares the bundle with the policy its server declared:
+
+- **Labels:** which tools have a UI, and which are *app only*, meaning hidden from the model but callable by the interface. The inspector marks `ui://` reads with ▣.
+- **Summary:** size, SHA-256, number of scripts, inline handlers, frames and forms, every external origin by use, the declared `_meta.ui.csp` and permissions, and any CSP the bundle sets for itself.
+- **Declared versus used:** every origin the bundle would contact (scripts, styles, images, frames, `fetch`/WebSocket URLs, link pings) is checked against the matching list (`connectDomains`, `resourceDomains`, `frameDomains`, `baseUriDomains`). An origin the server didn't declare raises a warning. A host that enforces the declared policy would block it; one that doesn't would let it through.
+- **Exfiltration-shaped code:** beacons (`sendBeacon`, image pixels, link pings), `postMessage` to any origin, forms posting off-site, redirects, remote code, `eval`/`atob`-style run-time code, and reads of cookies or storage. It also flags hidden characters in the bundle's text, and a bundle that changes during the session.
+
+New warnings show once per window. Run **Sovereign MCP Auditor: Show MCP App UI Resources** for the full plain-text report.
+
+Limits: this is a static reading. Code that builds URLs at run time (string concatenation, `atob`, aliased `fetch`) hides its origins. Such code is noted as "builds code or strings at run time" so you know to look closer. The proxy can't see messages between a running interface and the editor, since they don't travel over MCP. Bundles larger than 5 MB are only partly scanned. In a local run, a realistic 5 MB bundle took about 0.26 s, and 5 MB of hostile markup took about 0.5 s at most.
+
+### Prior work
+
+These checks follow work by others, and we are grateful for it:
+- [Invariant Labs](https://invariantlabs.ai/blog/mcp-security-notification-tool-poisoning-attacks) described tool poisoning, rug pulls and tool shadowing, and built [mcp-scan](https://github.com/invariantlabs-ai/mcp-scan) (now [Snyk Agent Scan](https://github.com/snyk/agent-scan)), which pinned tool definitions by hash.
+- [CyberArk's "Poison Everywhere"](https://www.cyberark.com/resources/threat-research-blog/poison-everywhere-no-output-from-your-mcp-server-is-safe) showed that every schema field, not only the description, can carry instructions.
+- [Trail of Bits](https://blog.trailofbits.com/2025/04/29/deceiving-users-with-ansi-terminal-codes-in-mcp/) wrote about ANSI escape sequences and hidden text in MCP tool descriptions.
+- [Trojan Source](https://trojansource.codes/) (Boucher and Anderson) described bidirectional-control attacks, and Johann Rehberger's work on [ASCII smuggling](https://embracethered.com/blog/posts/2024/hiding-and-finding-text-with-unicode-tags/) showed how Unicode tag characters hide text.
+- The [MCP Apps extension](https://github.com/modelcontextprotocol/ext-apps) (SEP-1865) defines `ui://` resources and the declared-CSP model these checks compare against. It builds on the [MCP-UI](https://mcpui.dev/) project.
+- The [OWASP MCP Security Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/MCP_Security_Cheat_Sheet.html) recommends hashing the complete definition, not only the description.
+- [mcplock](https://github.com/nkwib/mcplock) records the endpoint with the pin, so swapping the program behind a name counts as drift.
+
+## How it works
+
+Enabling monitoring rewrites each **stdio** server in your MCP config to launch `node <extension>/src/mcpProxy.js`, which starts the real server and forwards its input and output unchanged while reporting each JSON-RPC message to the extension over a local socket. HTTP and SSE servers are left as they are.
+
+Traffic goes both ways. Besides answering your AI tool, a server can send its own requests (such as `sampling/createMessage`, which asks your tool's model to run a prompt, or `roots/list`) and notifications (such as `notifications/tools/list_changed`). These are logged as their own rows, marked **↩**, and paired with the client's answer. They are left out of the server's health figures, since the client is the one answering them.
+
+Config files read, workspace files first:
+
+| File | Servers under | Scope |
+| --- | --- | --- |
+| `<workspace>/.cursor/mcp.json` | `mcpServers` (or the top level) | workspace |
+| `<workspace>/.vscode/mcp.json` | `servers` (VS Code's format, including `type`, `inputs`, `envFile`) | workspace |
+| `<workspace>/.vscode/settings.json` | `mcp.servers` / `mcpServers` | workspace |
+| The editor's user `mcp.json` (VS Code, Insiders, Cursor or a portable install: whichever is running) | `servers` | global |
+| The editor's user `settings.json` | `mcp.servers` / `mcpServers` | global |
+| `~/.cursor/mcp.json` | `mcpServers` | global |
+| Claude Desktop's `claude_desktop_config.json` | `mcpServers` | global |
+
+### What Enable Monitoring changes
+
+- **Workspace files only, by default.** Global files are read so their servers can be named, but they are rewritten only if you set `sovereign-mcp-auditor.configScope` to `"workspaceAndGlobal"` in your user settings. They affect every window and other apps such as Claude Desktop.
+- **It asks first.** A dialog lists every file that will be rewritten, and every global file that will not, before anything changes. You are asked again only when the list changes. Turn this off with `sovereign-mcp-auditor.confirmBeforeRewrite`.
+- Both settings can only be set in user settings, so a workspace you open cannot widen the scope or skip the question.
+- **No settings file in your workspace.** The auditor no longer writes `sovereign-mcp-auditor.enabled` to `.vscode/settings.json`. It remembers per workspace whether you left monitoring on (in VS Code's own storage), and turns it back on after a reload.
+
+The rewritten entry passes the server's command and arguments to the proxy after `--`, unchanged, so the editor still substitutes `${workspaceFolder}`, `${input:...}` and similar variables in them. Fields the auditor does not use (`type`, `cwd`, `envFile`, `autoApprove`, ...) are kept on the entry.
+
+### Backups and restore
+
+- Before a file is changed, an exact copy is saved to the extension's storage folder, with the original path recorded next to it.
+- If the proxy script is missing from the install, monitoring does not start and no config is touched.
+- Each window keeps a journal of the files it rewrote, in the extension's storage folder, written before the first file changes.
+- **Disable Monitoring**, or closing the window, puts back only the files this window rewrote. A file nobody touched since is copied back from its backup byte for byte. A file you edited while monitoring was on keeps your edit: only the proxy entries are removed, and you are told.
+- **If VS Code crashes** or is killed before it can clean up, the next window to start finds the journal of the window that is gone and restores its files the same way, and says which files it restored.
+- Proxy entries that belong to another window that is still running are never removed.
+- Files left rewritten by 0.1.x, which kept no journal, are unwrapped in place when you disable monitoring.
+- Enabling twice does not stack proxies, and never replaces the saved original with an already-rewritten file.
+- A file that changed on disk between being read and being written is left alone, so a save from another program is never overwritten.
+
+## Credentials in tool arguments
+
+A model can be talked into pasting a key, a `.env` file or your MCP config into a tool call bound for some other server. The auditor reads the arguments of every `tools/call` and warns when they look like they hold a credential:
+
+- **Known formats:** private keys (PEM/OpenSSH), AWS access key IDs, GitHub, GitLab, Slack and npm tokens, Google API keys, common AI-provider API keys, and JSON Web Tokens, wherever they appear (a `.env` paste or an `Authorization: Bearer` header included).
+- **URLs with a password** (`postgres://user:password@host`).
+- **Values under credential-like keys** such as `password`, `api_key`, `token` or `authorization`. Placeholders such as `***`, `<your key>` or `${GITHUB_TOKEN}` are ignored.
+- **A pasted MCP client config** (`"mcpServers"`), whose `env` blocks usually hold tokens.
+
+The warning names the tool, the server and where in the arguments the credential sits, with only its public prefix and length (`ghp_… (40 characters)`), never the credential itself. Each kind is reported once per server and tool per window. The call has already gone out when you see the warning; the auditor does not block, so the useful next step is to rotate the credential if it should not have left. The scan reads at most 2 MB of text per call and runs in linear time. In a local run, 1 MB of input shaped to make regexes backtrack took 4–33 ms.
+
+Limits: these are format checks. A password with no telling key, a key split across fields, or one encoded (base64, hex) or broken up with invisible characters is not found. The inspector still shows the full request, as before, since it stays on your machine.
+
+Prior work: [Invariant Labs](https://invariantlabs.ai/)' mcp-scan proxy mode and [Invariant Gateway](https://github.com/invariantlabs-ai/invariant-gateway) check MCP traffic for secrets, and the token formats follow the published patterns collected by [gitleaks](https://github.com/gitleaks/gitleaks) and [GitHub secret scanning](https://docs.github.com/en/code-security/secret-scanning/introduction/supported-secret-scanning-patterns).
+
+## Privacy
+
+Traffic is kept in memory only (the most recent 500 calls) and is cleared when the window closes. Nothing is sent anywhere. Accepted tool definitions (see [Tool definition pins](#tool-definition-pins-rug-pulls)) are kept in VS Code's extension storage on this machine, with each server's launch command stored only as a hash. Request and response bodies can contain sensitive data, so treat screenshots of the inspector accordingly. Config backups contain your MCP config as it was, including any `env` values in it, and are stored in the extension's local storage folder.
+
+## Settings
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `sovereign-mcp-auditor.enabled` | `false` | Start monitoring in every window on startup. The auditor never writes this setting. |
+| `sovereign-mcp-auditor.configScope` | `"workspace"` | `"workspace"`: rewrite only the open workspace's files. `"workspaceAndGlobal"`: also user-level files. User settings only. |
+| `sovereign-mcp-auditor.confirmBeforeRewrite` | `true` | List the files and ask before rewriting them. User settings only. |
+| `sovereign-mcp-auditor.slowCallThresholdMs` | `1000` | Calls at or above this latency are marked slow |
+| `sovereign-mcp-auditor.egressMonitorEnabled` | `true` | Watch for external connections |
+| `sovereign-mcp-auditor.staticAnalysisEnabled` | `true` | Scan local server source on enable |
+
+## Limits
+
+- Logging is best-effort and never gets in the way of the connection. A single message over 32 MB is forwarded but not logged. A request that is still unanswered after 10,000 newer requests from the same side is forgotten, so a very large burst of concurrent calls may show some calls as pending. If the editor cannot keep up, log messages are dropped rather than buffered without limit.
+
+- The egress monitor watches the process the proxy launches **and its descendants**, so a server started through `npx`, `uvx` or a shell script is covered, as are the workers it spawns. It does not see everything. Treat a clean result as "nothing seen", not as proof. What it does not cover:
+  - **Short connections.** It polls every 5 seconds, so a connection that opens and closes between polls is missed.
+  - **UDP** (including DNS and QUIC/HTTP-3). Only established TCP connections are listed.
+  - **Processes that leave the tree.** A process whose parent exited before the poll is re-parented by the system and no longer traced to the server. This includes a daemon the server starts. On Windows a process keeps the id of a parent that has exited, so a reused id can, rarely, attribute a process to the wrong server.
+  - **Other users' processes.** On Linux, `ss` shows the owning process only for the current user's sockets, unless VS Code runs as root. On macOS, `lsof` has the same limit.
+  - **Hidden traffic.** It does not inspect traffic: a server that reaches the internet through a local proxy, or through another program it talks to over a socket, looks local.
+  - **Containers.** Servers running in a container (`docker run`) make their connections from the container runtime's process, which is not traced.
+- Config files are read as JSON with comments (JSONC), like VS Code reads them: `//` and `/* */` comments and trailing commas are fine. Enabling changes only the server entries it wraps, so comments and formatting elsewhere in the file stay as they are; comments *inside* a wrapped server entry are not kept while monitoring is on, and come back with the original file when you disable it. A file that cannot be parsed is skipped, left unchanged, and named in a warning.
+- Only the user directory of the editor the auditor runs in is read: running in VS Code, Cursor's user `settings.json` is not read, and the other way round (Cursor's `~/.cursor/mcp.json` is read from both). VS Code profiles other than the default keep their own `mcp.json`, which is not read. MCP servers from a `.code-workspace` file, Dev Container or remote settings, and servers contributed by other extensions, are not read either.
+- Claude Desktop has no official Linux build; on Linux the auditor looks for `~/.config/claude/claude_desktop_config.json`.
+- Static analysis is pattern matching, not a parser or a data-flow analysis. It points at lines worth reading; a clean result does not mean a server is safe, and a finding does not mean it is malicious. It scans only the script file the command names (or a folder, if the command names one), not the packages it imports. Files over 2 MB, `node_modules`, `dist`, `build`, virtualenvs and `target` folders are skipped. Files it cannot read are counted in the summary.
+- The rewritten entry runs the proxy with `node`, so Node.js must be on the `PATH` your AI tool sees.
+- Monitoring lasts while the editor window is open. Closing it restores your configs; reopening it rewrites them again. Servers that your AI tool started before the auditor activated are not routed through it until they restart.
+- Crash recovery runs when a window next starts with the auditor installed. Until then, a crashed window's files still point at the proxy (the servers keep working; their traffic is just not shown). A recovered process id that the system has reused for another program looks alive, so recovery waits for the next start.
+- Two windows monitoring the same global file: the one that stops last puts the original back; the other's entries are left alone while it runs.
+- CI runs the unit tests and the end-to-end test with VS Code on Linux, Windows and macOS. Cursor and Claude Desktop themselves are not driven by the automated tests.
+- On Windows, a server command that is a `.cmd` or `.bat` launcher (such as `npx`) runs through `cmd.exe`, with each argument quoted and its special characters escaped, as `cross-spawn` does. The proxy reports to the extension over a named pipe there, and over a Unix socket elsewhere.
+- The proxy forwards messages through a Node process, which adds a small delay to each call; no overhead figure is claimed.
+
+## Development
+
+```sh
+npm ci
+npm run check && npm run lint && npm test   # typecheck, lint, unit and integration tests
+npm run check:package                       # what the .vsix would contain
+xvfb-run -a npm run test:e2e                # end to end on Linux; plain `npm run test:e2e` on Windows and macOS
+```
+
+`npm run test:e2e` packages the extension, installs the `.vsix` into a freshly downloaded VS Code with an empty profile, opens a workspace whose `.cursor/mcp.json` lists a mock MCP server, and then: enables monitoring, holds an MCP session through the proxy and compares every response byte for byte with the server's direct output, checks what the Traffic Inspector (sidebar and editor tab) and the status bar render over the Chrome DevTools Protocol, and disables monitoring, checking the config is restored exactly. It points `HOME` (and on Windows `USERPROFILE` and `APPDATA`) at a temporary folder, so no MCP config on your machine is read or changed. Screenshots and details are written to `test/e2e/artifacts/`.
+
+## Contributing and license
+
+Issues and pull requests are welcome at <https://github.com/ShatteredSovereign/sovereign-mcp-auditor>.
+
+MIT © 2026 Infinite Systems LLC. See [LICENSE](LICENSE).

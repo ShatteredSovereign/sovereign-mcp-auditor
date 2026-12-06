@@ -1,0 +1,98 @@
+# Changelog
+
+## Unreleased
+
+## 0.1.4 (2026-12-05)
+
+### Added
+- **Tool definition pins (rug-pull check).** The first complete `tools/list` answer from each server is remembered. A later listing that differs warns you, names the tools and fields that changed, and offers a read-only side-by-side diff and an **Accept** button. The whole definition is compared (descriptions, nested schemas, annotations, `_meta`), and the server's launch command is part of the pin, stored as a hash. Warnings only; nothing is blocked. The approach follows Invariant Labs' mcp-scan, the OWASP MCP Security Cheat Sheet and mcplock (credited in the README).
+- **Sovereign MCP Auditor: Forget Accepted Tool Definitions** command.
+- **Definition lint.** Each complete tool listing is read, whole definition included (nested parameter descriptions, enums, defaults, parameter names), for hidden characters (Unicode tags, bidi controls, zero-width, ANSI escapes, mixed-script words), instruction-like text (`<IMPORTANT>` tags, "don't tell the user", "ignore previous instructions", sensitive file paths, HTML comments, base64 that decodes to these, and instructions split across fields), and cross-server shadowing (a tool whose text names another server's tool). New warnings are announced once per window. This is linting, not an injection detector: paraphrase and other languages are not caught. Prior work by Invariant Labs, CyberArk, Trail of Bits, Trojan Source and Johann Rehberger is credited in the README.
+- **Sovereign MCP Auditor: Show Tool Definitions (Reveal Hidden Characters)** command: a plain-text report of every server's definitions and lint findings, with hidden characters shown as visible markers.
+- **MCP Apps (ui:// resources).** Tools with a UI are labelled (including app-only tools that the model can't see). Each `ui://` bundle the editor loads is read as text, never rendered. It gets a plain-text summary: size, SHA-256, scripts, frames, forms, external origins, and the declared `_meta.ui.csp` and permissions. Origins the bundle uses but its server didn't declare raise a warning, as do exfiltration-shaped code (beacons, `postMessage` to `*`, off-site forms, redirects), hidden text, and bundles that change mid-session. Inspector rows for `ui://` reads are marked ▣. Follows the MCP Apps extension (SEP-1865) and MCP-UI.
+- **Sovereign MCP Auditor: Show MCP App UI Resources** command.
+- **Credentials in tool arguments.** Every `tools/call` is checked for credentials in its arguments: private keys, AWS, GitHub, GitLab, Slack, npm, Google and AI-provider keys, JSON Web Tokens, URLs with a password, values under keys such as `password` or `api_key`, and pasted MCP configs. The warning shows where the credential sits and a redacted hint, never the credential. Each kind is reported once per server and tool per window. Warnings only; nothing is blocked. The approach follows Invariant Labs' mcp-scan proxy and Invariant Gateway, with token formats from gitleaks and GitHub secret scanning (credited in the README).
+
+### Fixed
+- **A server request could hide the real response.** Each side of an MCP connection numbers its own requests, so a server's own request (`sampling/createMessage`, `elicitation/create`, `roots/list`) often has the same id as a request the client is waiting on. The proxy took any server message with an id as the response, so it logged the server's request as the answer and dropped the real response. Requests are now paired with responses separately for each direction, and `1` and `"1"` count as different ids, as JSON-RPC says.
+- Server-to-client requests and notifications (including `notifications/tools/list_changed`) and the client's answers to server requests were not logged at all. They are now logged as their own rows, marked ↩, and left out of server health figures.
+- Large messages were slow and memory-hungry to log. The proxy joined its buffer once per incoming chunk, so a 20 MB response arriving in 64 KB pieces was copied hundreds of times. The extension rescanned its whole socket buffer per chunk, and decoded chunks separately, which could garble a character split between two chunks. Both now join each message once and decode only complete messages. In a local run, two 20 MB responses took about 1.3 s and 270 MB peak proxy memory, down from 5.7 s and 580 MB.
+- The proxy sent every message's raw text alongside its parsed form, which doubled the size of large messages on the socket. Raw text, used only as a display fallback, is now cut at 64 KB.
+- An error inside the proxy's logging could crash the proxy and take the MCP connection with it. Logging now switches itself off for that direction, says so on stderr, and forwarding carries on. A message nested too deeply to serialize (a server can send one on purpose) is logged with a note in place of its payload, so it cannot switch logging off for the messages after it.
+
+### Changed
+- Unanswered requests are forgotten after 10,000 newer ones from the same side, or right away when a `notifications/cancelled` arrives, so a server that never answers cannot grow the proxy's memory without limit. If the editor stops reading, log messages are dropped once 16 MB are waiting, rather than buffered without limit.
+- JSON-RPC batches (arrays) are logged message by message.
+
+## 0.1.3
+
+### Fixed
+- The egress monitor only watched the process the proxy started. For `npx`/`uvx` launchers that is a wrapper, so a real server's connections were never seen. It now also watches every descendant of that process, read from `/proc` on Linux, `ps` on macOS and `Win32_Process` on Windows, and says when a connection came from a child process.
+- The egress monitor ran `ss`/`lsof`/`netstat` synchronously every 5 seconds, which could block the extension host for up to 3 seconds each time. Listings now run asynchronously and never overlap.
+- Static analysis reported false positives:
+  - `regex.exec(...)` was reported as shell execution.
+  - The English word "drop" was reported as SQL.
+  - Every URL, including documentation links in comments, was reported as a high-risk network call.
+  - The words "api key" were reported as a credential.
+
+  Comments are now skipped. Shell execution counts only in files that load `child_process`, or through each language's own process API. SQL must be an upper-case statement. A URL in a string is noted as information only. A credential finding needs a key-like name assigned a long literal, or a known token format.
+- Static analysis scanned the server's last argument (for example `3000` in `node server.js --port 3000`). It now picks the script argument, skips option values, and resolves relative paths against the entry's `cwd` or the workspace.
+- A server whose source could not be read was reported as "low" risk. It is now "not scanned", with the reason. Files that could not be read are counted in the summary.
+- The proxy received the server's arguments as one JSON string. Editors substitute variables such as `${workspaceFolder}` inside it, and a Windows path in the value (`C:\new`) broke the JSON. Arguments now follow `--` unchanged. Entries written by 0.1.x are still read and restored.
+- Windows: a server whose command is a `.cmd` or `.bat` launcher (`npx`, `npm`, `pnpm`, ...) failed to start through the proxy, because Node cannot run those without a shell. They now run through `cmd.exe` with every argument quoted and escaped; `.exe` commands found on `PATH` run directly.
+- Config files with comments or trailing commas (VS Code's `settings.json` and `mcp.json` allow both) were skipped silently. They are now read as JSONC, and enabling edits only the server entries it wraps, so comments and formatting elsewhere are kept. Files that cannot be parsed are named in a warning instead of being skipped silently.
+- Enabling regenerated each config file from parsed JSON, which reformatted it. Only the wrapped server entries change now, and a file that changed on disk after it was read is not written.
+- Windows: the extension listened for proxy traffic on a Unix socket path, which Windows does not support. It now uses a named pipe there. Socket and pipe names include a random suffix, so two windows never share one.
+
+### Added
+- Crash recovery: if a window ends without restoring (a crash, a killed process), the next window to start restores that window's files from its journal and says which ones.
+- VS Code's own MCP config files are read: the workspace's `.vscode/mcp.json` and the user-level `mcp.json` (under `servers`, honouring `type: "stdio" | "http" | "sse"`), plus `mcp: { servers }` nested in `settings.json`. Cursor's global `~/.cursor/mcp.json` is read too. Each is backed up and restored like the other files.
+- The user-level files are found from the editor the auditor runs in, so VS Code Insiders, Cursor and portable installs read their own.
+- CI runs typecheck, lint, unit tests, the package check and the end-to-end test on Windows and macOS as well as Linux.
+
+### Changed
+- **Enable Monitoring rewrites only the open workspace's config files by default.** User-level files (the editor's user `mcp.json` and `settings.json`, `~/.cursor/mcp.json`, Claude Desktop) are rewritten only with `configScope: "workspaceAndGlobal"`. Before, enabling in any workspace silently rewrote all of them.
+- Enabling lists every file it will rewrite (and every global file it will not) and asks first (`confirmBeforeRewrite`). Both settings can only be set in user settings.
+- Enabling no longer writes `sovereign-mcp-auditor.enabled` into the workspace's `.vscode/settings.json`, which created that file in repositories that had none. Whether monitoring was on is remembered per workspace in VS Code's storage.
+- Restoring puts back only the files this window rewrote, from a journal. Before, it restored the newest backup of every file ever backed up, which could overwrite a config edited since in another workspace, or one another window was monitoring. A file edited while monitoring was on is unwrapped in place instead of being overwritten, so the edit is kept.
+- Only the user `settings.json` of the editor the auditor runs in is read. Earlier versions read VS Code's or Cursor's, whichever was found first, so running in one editor could rewrite the other's settings.
+
+## 0.1.2
+
+### Fixed
+- **The proxy corrupted large responses containing non-ASCII text.** It decoded each pipe chunk on its own, so a character split between chunks became two replacement characters in what the AI tool received. A 300 KB response with mixed scripts arrived with 19 corrupted characters. The proxy now forwards every chunk byte for byte and only observes a copy for logging.
+- Lines a server prints that are not JSON are forwarded instead of dropped, and Content-Length framed messages keep their headers.
+- The sidebar view was blank when opened after calls had been logged, and showed nothing between enabling monitoring and the first call. Both inspectors now load the current state when they open, and say which servers are monitored while waiting for traffic.
+- An inspector tab restored after a window reload did not respond to its buttons or receive new traffic.
+- The editor-tab inspector's server health no longer stops updating after it opens.
+- Static analysis results were sent to the inspector but never shown. They now appear in a Static Analysis section.
+
+### Added
+- `npm run test:e2e`: installs the packaged `.vsix` into a fresh VS Code and checks enabling, proxying, the rendered inspector and restoring, with screenshots.
+- README: install-from-source steps, and limits found in testing (config files not read yet, `node` on `PATH`, Windows shims).
+
+## 0.1.1
+
+### Fixed
+- **Monitoring could never start from the published package.** The packaged extension did not include the proxy script, yet the rewritten configs pointed at it, so every proxied server failed to launch. The proxy now ships, and the extension refuses to rewrite any config when the script is missing.
+- **Disable Monitoring only restored Cursor.** VS Code and Claude Desktop configs were never put back. Each backup now records where it came from and every source is restored. If backups are missing, proxy entries are unwrapped in place.
+- Enabling twice no longer stacks proxy layers or overwrites the saved original with an already-rewritten file.
+- A config that is not valid JSON no longer throws; it is skipped.
+- The egress monitor watched the proxy's process id instead of the server's. The proxy now reports the server's id when it starts.
+- Traffic from the proxy is validated before use instead of being cast.
+- Values from MCP traffic are HTML-escaped in the inspector (server names, methods and ids were not).
+- The "slow call" threshold in the inspector now follows `slowCallThresholdMs`.
+- Config backups are kept in the extension's storage folder instead of inside the workspace, so copies of your MCP config (which can hold `env` values) never land in a repository.
+
+### Removed
+- The license-key and trial gate from 0.1.0. The extension is free and open source (MIT); every feature is on and no key is needed.
+- The `maxTrafficEntries` setting, which did nothing. The log keeps the most recent 500 calls.
+- Claims the code did not support (a panel toggle for disabling, error notifications, "<1 ms" overhead).
+
+### Added
+- Packaging check (`npm run check:package`) that fails when the proxy is missing or a forbidden file would ship.
+- Unit and integration tests (`npm test`), ESLint (`npm run lint`).
+- MIT license (Infinite Systems LLC).
+
+## 0.1.0
+- Initial release.

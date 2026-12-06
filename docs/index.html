@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sovereign MCP Auditor — a traffic inspector for MCP servers</title>
+  <meta name="description" content="Free and open source traffic inspector for MCP servers. Logs calls, latency and errors. Works with Cursor, VS Code and Claude Desktop configurations." />
+  <meta property="og:title" content="Sovereign MCP Auditor" />
+  <meta property="og:description" content="Free and open source traffic inspector for MCP servers in Cursor, VS Code and Claude Desktop." />
+  <meta property="og:type" content="website" />
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      background: #0a0a0f;
+      color: #e8e0d0;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      line-height: 1.6;
+    }
+
+    .hero {
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 40px 24px;
+      background: radial-gradient(ellipse at top, #1a1020 0%, #0a0a0f 60%);
+      border-bottom: 1px solid rgba(180, 130, 40, 0.2);
+    }
+
+
+    .badge-row {
+      display: flex;
+      gap: 8px;
+      justify-content: center;
+      flex-wrap: wrap;
+      margin-bottom: 32px;
+    }
+
+    .badge {
+      background: rgba(180, 130, 40, 0.15);
+      border: 1px solid rgba(180, 130, 40, 0.3);
+      color: rgba(220, 180, 80, 0.9);
+      padding: 4px 12px;
+      border-radius: 20px;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+    }
+
+    h1 {
+      font-size: clamp(2rem, 5vw, 3.5rem);
+      font-weight: 700;
+      color: #f0e8d8;
+      margin-bottom: 12px;
+      letter-spacing: -0.02em;
+    }
+
+    .tagline {
+      font-size: clamp(1rem, 2.5vw, 1.3rem);
+      color: rgba(220, 200, 160, 0.7);
+      margin-bottom: 40px;
+      max-width: 560px;
+    }
+
+    .cta-group {
+      display: flex;
+      gap: 16px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, #c8901a, #a06010);
+      color: #fff;
+      padding: 14px 32px;
+      border-radius: 8px;
+      font-size: 1rem;
+      font-weight: 700;
+      text-decoration: none;
+      letter-spacing: 0.02em;
+      box-shadow: 0 4px 24px rgba(180, 120, 20, 0.4);
+      transition: all 0.2s ease;
+    }
+
+    .btn-primary:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 8px 32px rgba(180, 120, 20, 0.5);
+    }
+
+    .btn-secondary {
+      background: rgba(255,255,255,0.05);
+      border: 1px solid rgba(255,255,255,0.15);
+      color: rgba(220, 200, 160, 0.8);
+      padding: 14px 32px;
+      border-radius: 8px;
+      font-size: 1rem;
+      font-weight: 600;
+      text-decoration: none;
+      transition: all 0.2s ease;
+    }
+
+    .btn-secondary:hover {
+      background: rgba(255,255,255,0.08);
+      border-color: rgba(180, 130, 40, 0.4);
+    }
+
+
+
+    section {
+      max-width: 900px;
+      margin: 0 auto;
+      padding: 80px 24px;
+    }
+
+    .section-label {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.15em;
+      text-transform: uppercase;
+      color: rgba(200, 150, 40, 0.7);
+      margin-bottom: 12px;
+    }
+
+    h2 {
+      font-size: clamp(1.5rem, 3vw, 2.2rem);
+      font-weight: 700;
+      color: #f0e8d8;
+      margin-bottom: 16px;
+    }
+
+    .problem-text {
+      font-size: 1.1rem;
+      color: rgba(220, 200, 160, 0.7);
+      max-width: 640px;
+      margin-bottom: 40px;
+    }
+
+    .features {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 20px;
+      margin-top: 40px;
+    }
+
+    .feature-card {
+      background: rgba(255,255,255,0.03);
+      border: 1px solid rgba(180, 130, 40, 0.15);
+      border-radius: 12px;
+      padding: 24px;
+      transition: border-color 0.2s ease;
+    }
+
+    .feature-card:hover {
+      border-color: rgba(180, 130, 40, 0.35);
+    }
+
+    .feature-icon {
+      font-size: 1.8rem;
+      margin-bottom: 12px;
+    }
+
+    .feature-card h3 {
+      font-size: 1rem;
+      font-weight: 700;
+      color: #f0e8d8;
+      margin-bottom: 8px;
+    }
+
+    .feature-card p {
+      font-size: 0.9rem;
+      color: rgba(200, 180, 140, 0.65);
+      line-height: 1.5;
+    }
+
+
+
+
+
+    .how-list {
+      list-style: none;
+      margin-top: 32px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .how-list li {
+      display: flex;
+      align-items: flex-start;
+      gap: 16px;
+    }
+
+    .step-num {
+      background: rgba(180, 130, 40, 0.2);
+      border: 1px solid rgba(180, 130, 40, 0.3);
+      color: rgba(220, 180, 80, 0.9);
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.85rem;
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+
+    .step-text {
+      padding-top: 4px;
+      color: rgba(200, 180, 140, 0.8);
+    }
+
+    footer {
+      border-top: 1px solid rgba(180, 130, 40, 0.1);
+      padding: 32px 24px;
+      text-align: center;
+      color: rgba(160, 140, 100, 0.4);
+      font-size: 0.85rem;
+    }
+
+    footer a { color: rgba(200, 160, 60, 0.6); text-decoration: none; }
+    .step-text a { color: rgba(220, 180, 80, 0.9); }
+    footer a:hover { color: rgba(220, 180, 80, 0.9); }
+
+    hr.divider {
+      border: none;
+      border-top: 1px solid rgba(180, 130, 40, 0.1);
+    }
+    </style>
+</head>
+<body>
+
+  <div class="hero">
+    <div class="badge-row">
+      <span class="badge">VS Code + Cursor</span>
+      <span class="badge">Free</span>
+      <span class="badge">Open source (MIT)</span>
+    </div>
+
+    <h1>Sovereign MCP Auditor</h1>
+    <p class="tagline">See what your AI tools are doing with MCP. A traffic inspector that logs every call to your MCP servers, with latency and errors per server.</p>
+
+    <div class="cta-group">
+      <a href="https://github.com/ShatteredSovereign/sovereign-mcp-auditor#install" class="btn-primary">Install from GitHub</a>
+      <a href="https://github.com/ShatteredSovereign/sovereign-mcp-auditor" class="btn-secondary">View source on GitHub</a>
+    </div>
+  </div>
+
+  <section>
+    <p class="section-label">What it does</p>
+    <h2>See the calls your AI makes.</h2>
+    <p class="problem-text">
+      MCP is how AI tools talk to filesystems, databases, APIs and custom servers.
+      When a call fails or runs slowly, there is usually nothing to look at.
+      The auditor sits between your tool and each stdio MCP server and records what passes through.
+    </p>
+
+    <div class="features">
+      <div class="feature-card">
+        <h3>Traffic inspector</h3>
+        <p>Each call with time, server, method, latency and status, and an expandable request and response. Filter by server, errors or slow calls.</p>
+      </div>
+      <div class="feature-card">
+        <h3>Server health</h3>
+        <p>Call count, success rate, and average and 95th-percentile latency for every server.</p>
+      </div>
+      <div class="feature-card">
+        <h3>Status bar warning</h3>
+        <p>The status bar shows how many calls were seen, and turns to a warning when a server's success rate falls below 50% after a few calls.</p>
+      </div>
+      <div class="feature-card">
+        <h3>Reads your config</h3>
+        <p>Uses the MCP servers already in your Cursor, VS Code or Claude Desktop configuration. Backups are taken before anything is changed, and one command restores them.</p>
+      </div>
+      <div class="feature-card">
+        <h3>Static analysis</h3>
+        <p>A pattern scan of a local server's source for shell execution, broad file access and hard-coded credentials.</p>
+      </div>
+      <div class="feature-card">
+        <h3>Egress monitor</h3>
+        <p>Warns when the server process the auditor launched holds a connection to a non-private address. Best effort; see the README for its limits.</p>
+      </div>
+    </div>
+  </section>
+
+  <hr class="divider" />
+
+  <section>
+    <p class="section-label">How it works</p>
+    <h2>Install. Enable. Restart your tool.</h2>
+
+    <ul class="how-list">
+      <li>
+        <span class="step-num">1</span>
+        <span class="step-text">Build the <code>.vsix</code> from the <a href="https://github.com/ShatteredSovereign/sovereign-mcp-auditor#install">GitHub repository</a> and install it with <strong>Extensions: Install from VSIX…</strong> in VS Code or Cursor.</span>
+      </li>
+      <li>
+        <span class="step-num">2</span>
+        <span class="step-text">Run <strong>Sovereign MCP Auditor: Enable Monitoring</strong> from the Command Palette, or open the MCP Auditor view and click <strong>Enable Monitoring</strong>.</span>
+      </li>
+      <li>
+        <span class="step-num">3</span>
+        <span class="step-text">Each stdio server in your config is rewritten to launch through a small local proxy that forwards messages unchanged and reports them to the extension. Restart your AI tool so its servers relaunch.</span>
+      </li>
+      <li>
+        <span class="step-num">4</span>
+        <span class="step-text">Run <strong>Disable Monitoring (Restore Config)</strong> at any time to put your original configuration back.</span>
+      </li>
+    </ul>
+  </section>
+
+  <footer>
+    <p>Free and open source under the <a href="https://github.com/ShatteredSovereign/sovereign-mcp-auditor/blob/main/LICENSE">MIT license</a> · &copy; 2026 Infinite Systems LLC</p>
+    <p style="margin-top:8px;">Questions or bugs? <a href="https://github.com/ShatteredSovereign/sovereign-mcp-auditor/issues">Open an issue on GitHub</a></p>
+  </footer>
+
+</body>
+</html>
