@@ -359,7 +359,10 @@ describe("mcpProxy.js", () => {
       expect(await exited).toBe(5);
     }, 20_000);
 
-    it("forwards all of it even when the AI tool reads nothing until the server has gone (a delayed pipe)", async () => {
+    // Skipped on Windows, where writes to a pipe are synchronous: a proxy whose
+    // reader is paused blocks in the write, so the server cannot finish and the
+    // ordering this test sets up cannot happen (the test would only deadlock).
+    it.skipIf(process.platform === "win32")("forwards all of it even when the AI tool reads nothing until the server has gone (a delayed pipe)", async () => {
       // Nothing is read from the proxy until the server process has ended, so
       // its output is still queued in the proxy at that moment: the ordering
       // a busy macOS runner can produce. The fix must wait for the reader.
