@@ -1,0 +1,6 @@
+{
+  "mcpServers": {
+    "runs-commands": { "type": "stdio", "command": "node", "args": ["runs-commands.js"] },
+    "remote-docs": { "type": "http", "url": "https://mcp.example.com/mcp" }
+  }
+}

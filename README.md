@@ -4,7 +4,7 @@
 
 Built by Tyler Tolbert · Infinite Systems LLC
 
-A traffic inspector for [Model Context Protocol](https://modelcontextprotocol.io) servers. It logs every call between your AI tool and each MCP server it launches, shows latency and errors per server, and can scan server source code and watch for unexpected network connections. It works with Cursor, VS Code and Claude Desktop MCP configurations.
+A traffic inspector for [Model Context Protocol](https://modelcontextprotocol.io) servers. It logs every call between your AI tool and each MCP server it launches, shows latency and errors per server, and can scan server source code and watch for unexpected network connections. Traffic monitoring works with Cursor, VS Code (including GitHub Copilot's MCP servers, which live in VS Code's config) and Claude Desktop. A read-only [command-line scan](#command-line-scan) also reads the MCP configs of Claude Code, Windsurf, Devin, OpenClaw and Hermes Agent and statically scans their servers. See [Supported harnesses](#supported-harnesses).
 
 **Free and open source (MIT).**
 
@@ -34,6 +34,52 @@ You need git, [Node.js](https://nodejs.org) 20.18 or newer (the packaging tool r
    In Cursor, use `cursor --install-extension sovereign-mcp-auditor-0.1.4.vsix` instead. You can also open the Command Palette and run **Extensions: Install from VSIX…**, then pick the file.
 3. Run **Sovereign MCP Auditor: Enable Monitoring** from the Command Palette, or open the MCP Auditor view in the activity bar and click **Enable Monitoring**.
 4. Restart the MCP servers (or your AI tool) so they relaunch through the auditor. Calls appear in the view as they happen; **Sovereign MCP Auditor: Open Traffic Inspector** opens the same view in an editor tab.
+
+## Command-line scan
+
+`sovereign-mcp-auditor scan` finds the MCP configs of every [supported harness](#supported-harnesses) on your machine and runs the same static analysis as the extension over each local server's source. It needs only Node.js (no VS Code) and is **read-only**: it never writes a file. Run it from a clone; nothing is published to npm.
+
+```sh
+git clone https://github.com/ShatteredSovereign/sovereign-mcp-auditor.git
+cd sovereign-mcp-auditor
+npm ci && npm run build
+node out/cli.js scan                              # this folder as the workspace, plus your user-level configs
+node out/cli.js scan --workspace ~/code/my-agent  # another project
+node out/cli.js scan --json --no-global           # JSON, workspace files only (handy in CI)
+```
+
+`npm run scan -- --workspace <dir>` does the same as `node out/cli.js scan --workspace <dir>`. If you want the command on your `PATH`, `npm link` in the clone adds `sovereign-mcp-auditor`.
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | Scan finished; no server's source has a critical or high finding |
+| 1 | At least one server's source has a critical or high finding |
+| 2 | Bad command line, a `--workspace` that is not a folder, or the scan could not run |
+| 3 | Nothing critical or high, but some config files exist and could not be read (each is named) |
+
+What the report shows and leaves out:
+
+- Each config file with servers, each server with its harness, transport, the program it runs (or its URL), the risk level and up to five findings (`--json` has all of them).
+- It never prints environment values, command arguments, headers, or a URL's credentials and query string, since any of them can hold a token. Code snippets of hardcoded-credential findings are replaced with `[redacted]`.
+- Server names, paths and snippets are printed with ANSI escapes, bidi controls and invisible characters shown as visible markers, so a hostile config cannot rewrite your terminal. A name with hidden or look-alike characters (a Cyrillic letter in a Latin word, say) is flagged.
+- A server from a **workspace** file whose source lies outside the workspace (after following links) is shown as not scanned. A workspace config file that is itself a link to somewhere outside the workspace is not read. A cloned repository, or a pull request in CI, cannot point the scanner at other files on the machine this way. User-level files are your own, so they are followed.
+
+## Supported harnesses
+
+| Harness | Files | Format | CLI scan | Extension (monitoring and its scan) |
+| --- | --- | --- | --- | --- |
+| Cursor | `<workspace>/.cursor/mcp.json`, `~/.cursor/mcp.json` | JSONC | yes | yes |
+| VS Code (incl. GitHub Copilot) | `<workspace>/.vscode/mcp.json`, `<workspace>/.vscode/settings.json`, the running editor's user `mcp.json` and `settings.json` | JSONC | yes | yes |
+| Claude Desktop | `claude_desktop_config.json` (`%APPDATA%\Claude`, `~/Library/Application Support/Claude`) | JSONC | yes | yes |
+| Claude Code | `<workspace>/.mcp.json` (project scope); `~/.claude.json` `mcpServers` (user scope) and `projects["<workspace>"].mcpServers` (local scope), moved by `CLAUDE_CONFIG_DIR`; `managed-mcp.json` and `managed-settings.json` (`managedMcpServers`) in `/etc/claude-code`, `/Library/Application Support/ClaudeCode` or `C:\Program Files\ClaudeCode` | JSONC | yes | no |
+| Windsurf | `~/.codeium/windsurf/mcp_config.json`, and the `windsurf-next` and `windsurf-insiders` channels (same place on every OS, `%USERPROFILE%` on Windows); `url` or `serverUrl` for remote servers | JSONC | yes | no |
+| Devin (Windsurf's successor) | `<workspace>/.devin/mcp_config.json`, `<workspace>/.devin/mcp_config.local.json`, `~/.config/devin/mcp_config.json` (`%APPDATA%\devin` on Windows) | JSONC | yes | no |
+| OpenClaw | `~/.openclaw/openclaw.json` `mcp.servers`, moved by `OPENCLAW_CONFIG_PATH`, `OPENCLAW_STATE_DIR` or `OPENCLAW_HOME` | JSON5 | yes | no |
+| Hermes Agent (Nous Research) | `~/.hermes/config.yaml` `mcp_servers` (`%LOCALAPPDATA%\hermes` on native Windows), moved by `HERMES_HOME` | YAML (a plain subset; see Limits) | yes | no |
+
+The extension still monitors, rewrites and scans only the Cursor, VS Code and Claude Desktop files; it does not read the others. The CLI reads all of them and writes none. The newer harnesses are left out of Enable Monitoring on purpose. Claude Code keeps account state in `~/.claude.json` and rewrites that file itself. OpenClaw and Hermes configs are not JSONC, so the auditor's comment-preserving editor cannot round-trip them. Traffic monitoring for these harnesses would need the proxy wired into each tool's own config. That is not built.
+
+Where each location comes from: Claude Code's [MCP scopes](https://code.claude.com/docs/en/mcp), [`.claude` directory and `CLAUDE_CONFIG_DIR`](https://code.claude.com/docs/en/claude-directory), [managed MCP](https://code.claude.com/docs/en/managed-mcp) and [managed settings](https://code.claude.com/docs/en/managed-settings) docs. For Windsurf, its [MCP page](https://web.archive.org/web/20260529144606/https://docs.windsurf.com/windsurf/cascade/mcp) (docs.windsurf.com now redirects to Devin, so this is the May 2026 Wayback Machine copy) and Devin's [configuration import](https://docs.devin.ai/cli/reference/configuration/read-config-from) page for the channels. Devin's own [MCP configuration](https://docs.devin.ai/cli/extensibility/mcp/configuration) page. OpenClaw's [configuration](https://docs.openclaw.ai/gateway/configuration), [MCP config](https://docs.openclaw.ai/gateway/config-extensions) and [environment variables](https://docs.openclaw.ai/help/environment) docs. Hermes Agent's [MCP guide](https://hermes-agent.nousresearch.com/docs/user-guide/features/mcp), [MCP config reference](https://hermes-agent.nousresearch.com/docs/reference/mcp-config-reference) and `get_hermes_home()` in [`hermes_constants.py`](https://github.com/NousResearch/hermes-agent/blob/main/hermes_constants.py).
 
 ## What you get
 
@@ -95,6 +141,8 @@ These checks follow work by others, and we are grateful for it:
 - The [MCP Apps extension](https://github.com/modelcontextprotocol/ext-apps) (SEP-1865) defines `ui://` resources and the declared-CSP model these checks compare against. It builds on the [MCP-UI](https://mcpui.dev/) project.
 - The [OWASP MCP Security Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/MCP_Security_Cheat_Sheet.html) recommends hashing the complete definition, not only the description.
 - [mcplock](https://github.com/nkwib/mcplock) records the endpoint with the pin, so swapping the program behind a name counts as drift.
+- mcp-scan / Snyk Agent Scan also showed the value of finding every client's MCP config on a machine in one pass. The command-line scan follows that idea with its own code, and reads the locations from each tool's documentation (see [Supported harnesses](#supported-harnesses)).
+- The JSON5 reader follows the [JSON5 specification](https://spec.json5.org/). The YAML reader types plain values the way [PyYAML](https://pyyaml.org/), which Hermes uses, does for YAML 1.1.
 
 ## How it works
 
@@ -113,6 +161,8 @@ Config files read, workspace files first:
 | The editor's user `settings.json` | `mcp.servers` / `mcpServers` | global |
 | `~/.cursor/mcp.json` | `mcpServers` | global |
 | Claude Desktop's `claude_desktop_config.json` | `mcpServers` | global |
+
+Only these files are read and rewritten by the extension. The other [supported harnesses](#supported-harnesses) are covered by the command-line scan. A workspace file that is a link to a file outside the workspace is not read or rewritten.
 
 ### What Enable Monitoring changes
 
@@ -179,6 +229,13 @@ Traffic is kept in memory only (the most recent 500 calls) and is cleared when t
 - Config files are read as JSON with comments (JSONC), like VS Code reads them: `//` and `/* */` comments and trailing commas are fine. Enabling changes only the server entries it wraps, so comments and formatting elsewhere in the file stay as they are; comments *inside* a wrapped server entry are not kept while monitoring is on, and come back with the original file when you disable it. A file that cannot be parsed is skipped, left unchanged, and named in a warning.
 - Only the user directory of the editor the auditor runs in is read: running in VS Code, Cursor's user `settings.json` is not read, and the other way round (Cursor's `~/.cursor/mcp.json` is read from both). VS Code profiles other than the default keep their own `mcp.json`, which is not read. MCP servers from a `.code-workspace` file, Dev Container or remote settings, and servers contributed by other extensions, are not read either.
 - Claude Desktop has no official Linux build; on Linux the auditor looks for `~/.config/claude/claude_desktop_config.json`.
+- **Other harnesses (CLI only, read only).** The command-line scan reads the files in [Supported harnesses](#supported-harnesses). Nothing monitors their traffic. Known gaps:
+  - Claude Code: servers from plugins, claude.ai connectors, `--mcp-config` files, agent files, the SDK and MDM/registry or server-delivered managed settings are not read, and neither is the `managed-settings.d/` folder. Local scope is matched to the workspace by its path as Claude Code wrote it, with slashes unified and case ignored on Windows and macOS. Claude Code's key format on Windows is not documented, so that match is untested against a real Windows install.
+  - Windsurf's own docs now redirect to Devin, so the Windsurf paths come from an archived copy and Devin's import docs. Windsurf's team MCP registry and allowlist are not read.
+  - OpenClaw: a server list moved to another file with `$include` is reported as not read, not followed. `OPENCLAW_PROFILE` (which moves state to `~/.openclaw-<profile>`) is not followed, and mcporter's separate `config/mcporter.json` registry is not read.
+  - Hermes Agent: only the default home (or `HERMES_HOME`) is read, not other profiles under `profiles/`. The YAML reader handles block mappings and lists, one-line quoted and flow values, and comments. If `mcp_servers` uses anchors, aliases, merge keys, tags, block scalars (`|`, `>`) or values that run over several lines, the file is reported as not read rather than guessed at. Other sections can use any YAML.
+  - Variables are not expanded: `${env:VAR}` (Windsurf), `${VAR}` (Claude Code, Hermes) and similar in a command or path. A server whose command is a variable shows as not scanned. Servers marked disabled (`enabled: false`, `disabled: true`) are still listed and scanned.
+- **Command-line scan.** Static analysis only, with the same limits as above. A repeated key in a config keeps its last value, as `JSON.parse`, VS Code, Claude Code and PyYAML do; a tool that kept the first one instead would start a server the scan does not show. Config files over 64 MiB are skipped and named. A file swapped for a different kind of file between the size check and the read (a race only another local user or process could set up) is not defended against.
 - Static analysis is pattern matching, not a parser or a data-flow analysis. It points at lines worth reading; a clean result does not mean a server is safe, and a finding does not mean it is malicious. It scans only the script file the command names (or a folder, if the command names one), not the packages it imports. Files over 2 MB, `node_modules`, `dist`, `build`, virtualenvs and `target` folders are skipped. Files it cannot read are counted in the summary.
 - The rewritten entry runs the proxy with `node`, so Node.js must be on the `PATH` your AI tool sees.
 - Monitoring lasts while the editor window is open. Closing it restores your configs; reopening it rewrites them again. Servers that your AI tool started before the auditor activated are not routed through it until they restart.
@@ -194,6 +251,8 @@ Traffic is kept in memory only (the most recent 500 calls) and is cleared when t
 npm ci
 npm run check && npm run lint && npm test   # typecheck, lint, unit and integration tests
 npm run check:package                       # what the .vsix would contain
+npm run check:cli                           # build, then smoke-test node out/cli.js against test/fixtures/cli-workspace
+node scripts/stress-scan.mjs                # after a build: time and peak memory for huge and hostile configs
 npm run package                             # write sovereign-mcp-auditor-<version>.vsix
 xvfb-run -a npm run test:e2e                # end to end on Linux; plain `npm run test:e2e` on Windows and macOS
 ```

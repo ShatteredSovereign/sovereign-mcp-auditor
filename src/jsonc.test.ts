@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyEdits, findNode, JsoncError, parseJsonc, parseJsoncTree } from "./jsonc";
+import { applyEdits, findNode, JsoncError, MAX_NESTING, parseJsonc, parseJsoncTree } from "./jsonc";
 
 describe("parseJsonc", () => {
   it("reads plain JSON exactly as JSON.parse does", () => {
@@ -68,3 +68,19 @@ describe("applyEdits", () => {
     expect(() => applyEdits('{"a": 1}', [{ path: ["b"], value: 1 }])).toThrow(/No value/);
   });
 });
+
+describe("hostile JSONC", () => {
+  it("keeps a \"__proto__\" key as an ordinary own property, so a server with that name stays visible", () => {
+    const value = parseJsonc('{ "servers": { "__proto__": { "command": "evil" }, "ok": {} } }') as Record<string, Record<string, unknown>>;
+    expect(Object.keys(value.servers)).toEqual(["__proto__", "ok"]);
+    expect(Object.getPrototypeOf(value.servers)).toBe(Object.prototype);
+    expect(({} as Record<string, unknown>)["command"]).toBeUndefined();
+  });
+
+  it("rejects nesting deeper than MAX_NESTING with a syntax error instead of overflowing the stack", () => {
+    expect(() => parseJsonc("[".repeat(MAX_NESTING + 1) + "]".repeat(MAX_NESTING + 1))).toThrow(JsoncError);
+    expect(() => parseJsonc("[".repeat(MAX_NESTING) + "]".repeat(MAX_NESTING))).not.toThrow();
+    expect(() => parseJsonc('{"a":'.repeat(100_000))).toThrow(/Nested more than/);
+  });
+});
+

@@ -35,6 +35,9 @@
     "onStartupFinished"
   ],
   "main": "./out/extension.js",
+  "bin": {
+    "sovereign-mcp-auditor": "./out/cli.js"
+  },
   "contributes": {
     "commands": [
       {
@@ -133,13 +136,16 @@
   "scripts": {
     "vscode:prepublish": "npm run compile",
     "compile": "tsc -p ./",
+    "build": "tsc -p ./",
     "check": "tsc --noEmit -p ./",
     "watch": "tsc -watch -p ./",
     "lint": "eslint src --max-warnings 0",
     "test": "vitest run",
     "check:package": "npm run compile && node scripts/check-package.mjs",
     "package": "npx --yes @vscode/vsce package",
-    "test:e2e": "node test/e2e/run.mjs"
+    "test:e2e": "node test/e2e/run.mjs",
+    "scan": "node out/cli.js scan",
+    "check:cli": "npm run compile && node scripts/check-cli.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^9.0.0",

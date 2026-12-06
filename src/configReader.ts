@@ -1,21 +1,22 @@
 /**
  * configReader.ts — Sovereign MCP Auditor
  *
- * Finds and parses the MCP server configs listed in configSources.ts: the
- * workspace's Cursor and VS Code files, and the user-level files of the
- * editor, Cursor and Claude Desktop. Files are read as JSONC.
+ * The extension's view of configDiscovery.ts: it supplies the open
+ * workspace and the running editor's user directory, reads only the files
+ * Enable Monitoring may rewrite (other harnesses are covered by the CLI), and
+ * remembers the problems of the last read for the warning that names
+ * skipped files.
  */
 
-import * as os from "os";
 import * as vscode from "vscode";
-import { configLocations, type ConfigLocation } from "./configSources";
-import { readConfigAt, type ConfigProblem, type McpConfig } from "./configFile";
+import { discoverMcpConfigs } from "./configDiscovery";
+import type { ConfigProblem, McpConfig } from "./configFile";
 
 export type { McpConfigSource, ConfigScope } from "./configSources";
 export type { ConfigProblem, McpConfig, McpServerConfig } from "./configFile";
 
 /** Problems found by the most recent {@link readAllMcpConfigs} call. */
-let lastProblems: ConfigProblem[] = [];
+let lastProblems: readonly ConfigProblem[] = [];
 
 /** The running editor's `User` directory, set once on activation. */
 let editorUserDir: string | undefined;
@@ -34,16 +35,10 @@ export function lastConfigProblems(): readonly ConfigProblem[] {
   return lastProblems;
 }
 
-/** Where to look on this machine, for the open workspace. */
-export function currentConfigLocations(): ConfigLocation[] {
+/** First workspace folder, if one is open. */
+export function workspaceRoot(): string | undefined {
   const folders = vscode.workspace.workspaceFolders;
-  return configLocations({
-    platform: process.platform,
-    home: os.homedir(),
-    appData: process.env["APPDATA"],
-    workspaceRoot: folders && folders.length > 0 ? folders[0].uri.fsPath : undefined,
-    userDir: editorUserDir,
-  });
+  return folders && folders.length > 0 ? folders[0].uri.fsPath : undefined;
 }
 
 /**
@@ -52,12 +47,7 @@ export function currentConfigLocations(): ConfigLocation[] {
  * {@link lastConfigProblems}.
  */
 export function readAllMcpConfigs(): McpConfig[] {
-  lastProblems = [];
-  const configs: McpConfig[] = [];
-  for (const location of currentConfigLocations()) {
-    const config = readConfigAt(location, lastProblems);
-    if (config) configs.push(config);
-  }
-  return configs;
+  const discovery = discoverMcpConfigs({ workspaceRoot: workspaceRoot(), userDir: editorUserDir, rewritableOnly: true });
+  lastProblems = discovery.problems;
+  return [...discovery.configs];
 }
-

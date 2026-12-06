@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Sovereign MCP Auditor — a traffic inspector for MCP servers</title>
-  <meta name="description" content="Free and open source traffic inspector for MCP servers. Logs calls, latency and errors. Works with Cursor, VS Code and Claude Desktop configurations." />
+  <meta name="description" content="Free and open source traffic inspector for MCP servers in Cursor, VS Code and Claude Desktop, plus a read-only command-line scan of Claude Code, Windsurf, Devin, OpenClaw and Hermes Agent MCP configs." />
   <meta property="og:title" content="Sovereign MCP Auditor" />
   <meta property="og:description" content="Free and open source traffic inspector for MCP servers in Cursor, VS Code and Claude Desktop." />
   <meta property="og:type" content="website" />
@@ -226,6 +226,23 @@
     .step-text a { color: rgba(220, 180, 80, 0.9); }
     footer a:hover { color: rgba(220, 180, 80, 0.9); }
 
+    .harness-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.9rem;
+      color: rgba(200, 180, 140, 0.85);
+      margin-top: 16px;
+    }
+    .harness-table th, .harness-table td {
+      text-align: left;
+      padding: 8px 10px;
+      border-bottom: 1px solid rgba(180, 130, 40, 0.15);
+      vertical-align: top;
+    }
+    .harness-table th { color: rgba(220, 180, 80, 0.9); font-weight: 600; }
+    .table-wrap { overflow-x: auto; }
+    .problem-text code, .harness-table code { font-size: 0.85em; }
+
     hr.divider {
       border: none;
       border-top: 1px solid rgba(180, 130, 40, 0.1);
@@ -281,6 +298,10 @@
         <p>A pattern scan of a local server's source for shell execution, broad file access and hard-coded credentials.</p>
       </div>
       <div class="feature-card">
+        <h3>Command-line scan</h3>
+        <p>Run <code>node out/cli.js scan</code> from a clone to find the MCP configs of eight AI tools and scan each local server's source. Read-only, no VS Code needed, and it never prints env values, arguments or URL secrets.</p>
+      </div>
+      <div class="feature-card">
         <h3>Egress monitor</h3>
         <p>Warns when the server process the auditor launched holds a connection to a non-private address. Best effort; see the README for its limits.</p>
       </div>
@@ -311,6 +332,32 @@
         <span class="step-text">Run <strong>Disable Monitoring (Restore Config)</strong> at any time to put your original configuration back.</span>
       </li>
     </ul>
+  </section>
+
+  <hr class="divider" />
+
+  <section>
+    <p class="section-label">Supported harnesses</p>
+    <h2>Which tools' MCP configs it reads.</h2>
+    <p class="problem-text">
+      The extension monitors and rewrites only Cursor, VS Code and Claude Desktop configs. The command-line scan reads all of the configs below and writes none. Paths come from each tool's own documentation, linked in the
+      <a href="https://github.com/ShatteredSovereign/sovereign-mcp-auditor#supported-harnesses">README</a>, which also lists what is not covered.
+    </p>
+    <div class="table-wrap">
+      <table class="harness-table">
+        <thead><tr><th>Tool</th><th>Config read</th><th>CLI scan</th><th>Extension</th></tr></thead>
+        <tbody>
+          <tr><td>Cursor</td><td><code>.cursor/mcp.json</code>, <code>~/.cursor/mcp.json</code></td><td>yes</td><td>yes</td></tr>
+          <tr><td>VS Code (incl. GitHub Copilot)</td><td><code>.vscode/mcp.json</code>, <code>.vscode/settings.json</code>, user <code>mcp.json</code></td><td>yes</td><td>yes</td></tr>
+          <tr><td>Claude Desktop</td><td><code>claude_desktop_config.json</code></td><td>yes</td><td>yes</td></tr>
+          <tr><td>Claude Code</td><td><code>.mcp.json</code>, <code>~/.claude.json</code> (user and local scope), managed files</td><td>yes</td><td>no</td></tr>
+          <tr><td>Windsurf</td><td><code>~/.codeium/windsurf/mcp_config.json</code> (and Next, Insiders)</td><td>yes</td><td>no</td></tr>
+          <tr><td>Devin</td><td><code>.devin/mcp_config.json</code>, <code>~/.config/devin/mcp_config.json</code></td><td>yes</td><td>no</td></tr>
+          <tr><td>OpenClaw</td><td><code>~/.openclaw/openclaw.json</code> (JSON5)</td><td>yes</td><td>no</td></tr>
+          <tr><td>Hermes Agent</td><td><code>~/.hermes/config.yaml</code> (a plain YAML subset)</td><td>yes</td><td>no</td></tr>
+        </tbody>
+      </table>
+    </div>
   </section>
 
   <footer>
