@@ -11,6 +11,7 @@ import * as path from "path";
 import { afterEach, describe, expect, it } from "vitest";
 import { parseProxyMessage, type ProxyMessage } from "./proxyMessages";
 import { ipcPathFor } from "./ipcPath";
+import { readUntil } from "./testSupport";
 
 const PROXY = path.resolve(__dirname, "mcpProxy.js");
 const POISONED_SERVER = path.resolve(__dirname, "..", "test", "fixtures", "poisoned-server.js");
@@ -41,11 +42,16 @@ function listenOnPath(ipcPath: string, type: ProxyMessage["type"]): Promise<Prox
   });
 }
 
-/** Listen on an ephemeral local port and resolve with the first message of `type`. */
-function startListener(type: ProxyMessage["type"]): Promise<{ port: number; message: Promise<ProxyMessage> }> {
+/**
+ * Listen on an ephemeral local port for the proxy's log messages. `messages`
+ * resolves, in arrival order, as soon as `done` accepts what has arrived: each
+ * test waits on the event it needs instead of polling against a deadline.
+ */
+function collectMessages(done: (messages: readonly ProxyMessage[]) => boolean): Promise<{ port: number; messages: Promise<ProxyMessage[]> }> {
   return new Promise((resolveListener) => {
-    let resolveMessage: (m: ProxyMessage) => void = () => undefined;
-    const message = new Promise<ProxyMessage>((r) => { resolveMessage = r; });
+    const received: ProxyMessage[] = [];
+    let resolveMessages: (m: ProxyMessage[]) => void = () => undefined;
+    const messages = new Promise<ProxyMessage[]>((r) => { resolveMessages = r; });
     const server = net.createServer((socket) => {
       // Killing the proxy resets the connection (ECONNRESET on Windows); that is expected here.
       socket.on("error", () => undefined);
@@ -54,16 +60,24 @@ function startListener(type: ProxyMessage["type"]): Promise<{ port: number; mess
         buffer += chunk.toString();
         for (const line of buffer.split("\n").slice(0, -1)) {
           const parsed = parseProxyMessage(line);
-          if (parsed?.type === type) resolveMessage(parsed);
+          if (parsed) received.push(parsed);
         }
         buffer = buffer.slice(buffer.lastIndexOf("\n") + 1);
+        if (done(received)) resolveMessages([...received]);
       });
     });
     cleanup.push(() => server.close());
     server.listen(0, "127.0.0.1", () => {
-      resolveListener({ port: (server.address() as net.AddressInfo).port, message });
+      resolveListener({ port: (server.address() as net.AddressInfo).port, messages });
     });
   });
+}
+
+/** Listen on an ephemeral local port and resolve with the first message of `type`. */
+async function startListener(type: ProxyMessage["type"]): Promise<{ port: number; message: Promise<ProxyMessage> }> {
+  const isType = (m: ProxyMessage): boolean => m.type === type;
+  const { port, messages } = await collectMessages((received) => received.some(isType));
+  return { port, message: messages.then((received) => received.find(isType) as ProxyMessage) };
 }
 
 describe("mcpProxy.js", () => {
@@ -259,23 +273,8 @@ describe("mcpProxy.js", () => {
   }, 20_000);
 
   it("keeps logging after a message nested too deeply to serialize", async () => {
-    const messages: ProxyMessage[] = [];
-    const port = await new Promise<number>((resolvePort) => {
-      const server = net.createServer((socket) => {
-        socket.on("error", () => undefined);
-        let buffer = "";
-        socket.on("data", (chunk) => {
-          buffer += chunk.toString();
-          for (const line of buffer.split("\n").slice(0, -1)) {
-            const parsed = parseProxyMessage(line);
-            if (parsed) messages.push(parsed);
-          }
-          buffer = buffer.slice(buffer.lastIndexOf("\n") + 1);
-        });
-      });
-      cleanup.push(() => server.close());
-      server.listen(0, "127.0.0.1", () => resolvePort((server.address() as net.AddressInfo).port));
-    });
+    const isResponse = (m: ProxyMessage): boolean => m.type === "response";
+    const { port, messages } = await collectMessages((received) => received.filter(isResponse).length >= 2);
     const deep = "[".repeat(50_000) + "]".repeat(50_000);
     // Built inside the server: a 100 KB literal would exceed Windows' command-line limit.
     const serverSource = `
@@ -286,16 +285,17 @@ describe("mcpProxy.js", () => {
       });`;
     const proxy = spawn("node", [PROXY, "--server", "deep", "--ipc", `tcp://127.0.0.1:${port}`, "--", "node", "-e", serverSource], { stdio: ["pipe", "pipe", "pipe"] });
     cleanup.push(() => proxy.kill());
-    let out = "";
-    proxy.stdout.on("data", (chunk: Buffer) => { out += chunk.toString(); });
+    // The log socket and stdout are separate channels, so the log can finish
+    // first (it did on macOS). Wait for both, each on its own event.
+    const expected = `{"jsonrpc":"2.0","id":1,"result":{"deep":${deep}}}\n{"jsonrpc":"2.0","id":2,"result":{"ok":true}}\n`;
+    const forwarded = readUntil(proxy.stdout, (text) => text.length >= expected.length);
     proxy.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call" }) + "\n");
     proxy.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call" }) + "\n");
 
-    const deadline = Date.now() + 10_000;
-    while (messages.filter((m) => m.type === "response").length < 2 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 25));
+    const [received, out] = await Promise.all([messages, forwarded]);
 
-    const responses = messages.filter((m) => m.type === "response");
+    const responses = received.filter(isResponse);
     expect(responses.map((m) => m.type === "response" && m.result)).toEqual(["<not logged: nested too deeply to serialize>", { ok: true }]);
-    expect(out.startsWith(`{"jsonrpc":"2.0","id":1,"result":{"deep":${deep}}}\n`)).toBe(true);
+    expect(out).toBe(expected);
   }, 20_000);
 });

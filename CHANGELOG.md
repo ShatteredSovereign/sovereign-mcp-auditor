@@ -5,6 +5,7 @@
 ### Changed
 - Development tooling: ESLint 10 (with `@eslint/js` 10 and `globals` 17) and vitest 5, with `vite` held at 6 as a direct development dependency. ESLint 10 requires Node.js 22.13, so building from a clone now needs Node 22.13 or newer (it was 22.12). Node 22.12 still builds, with engine warnings. The extension itself runs on VS Code's own Node and is not affected.
 - `src/jsonRpcFraming.js`: removed an assignment that was always overwritten, which ESLint 10's `no-useless-assignment` reports. No change in behaviour.
+- Tests: the proxy test for a message nested too deeply to log could fail on macOS, because it checked the forwarded output as soon as the log messages arrived, and the two travel on separate channels. It now waits for each on its own event, using a new `readUntil` helper in `src/testSupport.ts` (no polling loop or timer), and checks the forwarded output byte for byte. No change to the extension.
 
 ## 0.1.5 (2026-12-06)
 
