@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.1.5 (2026-12-06)
+
+This release adds the command-line scan and five more harnesses, and hardens the static analyzer after a launch-readiness review. That review found that a crafted server file could stall the scan for minutes and freeze the editor, and that a few common ways of hiding `child_process` scanned as clean. Both are fixed below. The README's *Limits* section lists what a pattern scan still cannot see. The ReDoS checks follow the OWASP guidance on regular-expression denial of service, and the Windows argument quoting follows `cross-spawn`. Thanks to the people behind the prior work credited in the README.
+
+Install from the `.vsix` attached to the GitHub Release, or build it from a clone (see README). Nothing is published to the VS Code Marketplace, Open VSX or npm.
 
 ### Added
 - **Command-line scan.** `node out/cli.js scan [--workspace <dir>] [--json] [--no-global]` (from a clone, after `npm ci && npm run build`; `npm run scan` and a `bin` entry for `npm link` too) runs the extension's static analysis over every discovered MCP config with plain Node and no VS Code. It is read-only, prints text or JSON, and exits 0 (nothing critical or high), 1 (critical or high finding), 2 (usage error) or 3 (some config files could not be read). It never prints environment values, arguments, headers or URL credentials and queries, redacts hardcoded-credential snippets, shows hidden characters in names as visible markers, and does not follow a workspace config to sources or files outside the workspace. Nothing is published to npm.
@@ -29,7 +33,7 @@
 - Softer wording in the package description and on the docs site.
 - A workspace MCP config file that is a link to a file outside the workspace is no longer read or rewritten. A config that is not a regular file, or is over 64 MiB, is skipped and named in the warning.
 - Plain-JSON config files are parsed with `JSON.parse` first, which is faster and uses far less memory on large files. Files with comments or trailing commas still go through the JSONC reader.
-- Install and support docs no longer point at the VS Code Marketplace. The extension is installed from this repository: clone, `npm ci`, `npm run package`, then `code --install-extension` (or **Extensions: Install from VSIX…**). There is no pre-built GitHub Release download yet.
+- Install and support docs no longer point at the VS Code Marketplace. The extension is installed from this repository: clone, `npm ci`, `npm run package`, then `code --install-extension` (or **Extensions: Install from VSIX…**). GitHub Releases carry the `.vsix` built by CI, starting with this one.
 
 ## 0.1.4 (2026-12-05)
 

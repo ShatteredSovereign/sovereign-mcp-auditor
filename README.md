@@ -10,7 +10,7 @@ A traffic inspector for [Model Context Protocol](https://modelcontextprotocol.io
 
 ## Install
 
-Install the extension from this repository. There is no pre-built download (no GitHub Release with a `.vsix` attached), so you build the package locally.
+Install the extension from this repository. Each [GitHub Release](https://github.com/ShatteredSovereign/sovereign-mcp-auditor/releases) has the `.vsix` that CI built for that tag, so you can download it and skip to step 2. To build it yourself instead:
 
 You need git, [Node.js](https://nodejs.org) 22.12 or newer (the test runner and the packaging tool need it; CI runs Node 22 and 24), and VS Code 1.85+ or Cursor. `npm ci` installs the pinned packaging tool (`@vscode/vsce`), so nothing is downloaded at packaging time.
 
@@ -23,15 +23,15 @@ You need git, [Node.js](https://nodejs.org) 22.12 or newer (the test runner and 
    npm run package
    ```
 
-   This compiles the extension and writes `sovereign-mcp-auditor-<version>.vsix` in the folder. The version is the one in `package.json` (currently 0.1.4), so the file is `sovereign-mcp-auditor-0.1.4.vsix`.
+   This compiles the extension and writes `sovereign-mcp-auditor-<version>.vsix` in the folder. The version is the one in `package.json` (currently 0.1.5), so the file is `sovereign-mcp-auditor-0.1.5.vsix`.
 
 2. Install that file from a terminal:
 
    ```sh
-   code --install-extension sovereign-mcp-auditor-0.1.4.vsix
+   code --install-extension sovereign-mcp-auditor-0.1.5.vsix
    ```
 
-   In Cursor, use `cursor --install-extension sovereign-mcp-auditor-0.1.4.vsix` instead. You can also open the Command Palette and run **Extensions: Install from VSIX…**, then pick the file.
+   In Cursor, use `cursor --install-extension sovereign-mcp-auditor-0.1.5.vsix` instead. You can also open the Command Palette and run **Extensions: Install from VSIX…**, then pick the file.
 3. Run **Sovereign MCP Auditor: Enable Monitoring** from the Command Palette, or open the MCP Auditor view in the activity bar and click **Enable Monitoring**.
 4. Restart the MCP servers (or your AI tool) so they relaunch through the auditor. Calls appear in the view as they happen; **Sovereign MCP Auditor: Open Traffic Inspector** opens the same view in an editor tab.
 
