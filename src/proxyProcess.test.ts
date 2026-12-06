@@ -8,6 +8,7 @@ import * as net from "net";
 import * as os from "os";
 import * as fs from "fs";
 import * as path from "path";
+import type { Readable } from "stream";
 import { afterEach, describe, expect, it } from "vitest";
 import { parseProxyMessage, type ProxyMessage } from "./proxyMessages";
 import { ipcPathFor } from "./ipcPath";
@@ -298,4 +299,79 @@ describe("mcpProxy.js", () => {
     expect(responses.map((m) => m.type === "response" && m.result)).toEqual(["<not logged: nested too deeply to serialize>", { ok: true }]);
     expect(out).toBe(expected);
   }, 20_000);
+
+  describe("when the server exits straight after its last message", () => {
+    // 200 messages of 20 KB (4 MB, far more than a pipe holds), then LAST, then
+    // exit from the write callback, so every byte has left the server. With a
+    // `port`, the server first connects to it, so its exit closes that socket.
+    const LAST = '{"jsonrpc":"2.0","id":2,"result":"LAST"}\n';
+    const MESSAGE = JSON.stringify({ jsonrpc: "2.0", id: 1, result: { t: "y".repeat(20000) } }) + "\n";
+    const EXPECTED_LENGTH = 200 * MESSAGE.length + LAST.length;
+    const serverSource = (port?: number): string => `
+      const run = () => {
+        for (let i = 0; i < 200; i++) process.stdout.write(${JSON.stringify(MESSAGE)});
+        process.stdout.write(${JSON.stringify(LAST)}, () => process.exit(3));
+      };
+      ${port === undefined ? "run();" : `require("net").connect(${String(port)}, "127.0.0.1", run);`}`;
+
+    function startProxy(port?: number): { proxy: ChildProcess; stdout: NodeJS.ReadableStream & Readable; exited: Promise<number | null> } {
+      const proxy = spawn("node", [PROXY, "--server", "last", "--", "node", "-e", serverSource(port)], { stdio: ["pipe", "pipe", "ignore"] });
+      cleanup.push(() => proxy.kill());
+      const exited = new Promise<number | null>((resolve) => proxy.on("exit", resolve));
+      return { proxy, stdout: proxy.stdout as Readable, exited };
+    }
+
+    /** Resolve when the process that connects to the returned port has gone (the OS closes its socket). */
+    function watchForExit(): Promise<{ port: number; gone: Promise<void> }> {
+      return new Promise((resolveWatch) => {
+        let resolveGone: () => void = () => undefined;
+        const gone = new Promise<void>((r) => { resolveGone = r; });
+        const server = net.createServer((socket) => {
+          socket.on("error", () => undefined);
+          socket.on("close", () => resolveGone());
+        });
+        cleanup.push(() => server.close());
+        server.listen(0, "127.0.0.1", () => resolveWatch({ port: (server.address() as net.AddressInfo).port, gone }));
+      });
+    }
+
+    it("forwards all of its output and keeps its exit code", async () => {
+      const { stdout, exited } = startProxy();
+      const out = await readUntil(stdout, (text) => text.length >= EXPECTED_LENGTH);
+
+      expect(out.length).toBe(EXPECTED_LENGTH);
+      expect(out.endsWith(LAST)).toBe(true);
+      expect(await exited).toBe(3);
+    }, 20_000);
+
+    it("still exits, with the server's code, when a grandchild keeps the server's output open", async () => {
+      // The server starts a long-lived process that inherits its stdout, prints
+      // that pid, and exits 5. The pipe stays open, so only the bounded wait in
+      // proxyExit.js lets the proxy go.
+      const grandchild = `require("child_process").spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { stdio: ["ignore", "inherit", "ignore"] })`;
+      const source = `const g = ${grandchild}; g.unref(); process.stdout.write(String(g.pid) + "\\n", () => process.exit(5));`;
+      const proxy = spawn("node", [PROXY, "--server", "held", "--", "node", "-e", source], { stdio: ["pipe", "pipe", "ignore"] });
+      cleanup.push(() => proxy.kill());
+      const exited = new Promise<number | null>((resolve) => proxy.on("exit", resolve));
+      const pid = Number((await readUntil(proxy.stdout, (text) => text.includes("\n"))).trim());
+      cleanup.push(() => { try { process.kill(pid); } catch { /* already gone */ } });
+
+      expect(await exited).toBe(5);
+    }, 20_000);
+
+    it("forwards all of it even when the AI tool reads nothing until the server has gone (a delayed pipe)", async () => {
+      // Nothing is read from the proxy until the server process has ended, so
+      // its output is still queued in the proxy at that moment: the ordering
+      // a busy macOS runner can produce. The fix must wait for the reader.
+      const { port, gone } = await watchForExit();
+      const { stdout, exited } = startProxy(port);
+      stdout.pause();
+      await gone;
+      const out = await readUntil(stdout, (text) => text.length >= EXPECTED_LENGTH);
+
+      expect(out.length).toBe(EXPECTED_LENGTH);
+      expect(out.endsWith(LAST)).toBe(true);
+      expect(await exited).toBe(3);
+    }, 20_000);
+  });
 });

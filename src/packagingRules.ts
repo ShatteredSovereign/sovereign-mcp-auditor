@@ -29,6 +29,7 @@ export const REQUIRED_FILES: readonly string[] = [
   "src/proxyArgs.js",
   "src/jsonRpcFraming.js",
   "src/rpcRouter.js",
+  "src/proxyExit.js",
 ];
 
 /** A pattern that must never match a packaged file, and why. */

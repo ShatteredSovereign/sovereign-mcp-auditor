@@ -73,6 +73,9 @@ export function readUntil(stream: Readable, done: (text: string) => boolean): Pr
     };
     stream.setEncoding("utf8");
     stream.on("data", onData).on("end", onEnd).on("close", onEnd).on("error", onError);
+    // A stream paused on purpose does not flow again just because a listener
+    // was added, so start it explicitly.
+    stream.resume();
   });
 }
 

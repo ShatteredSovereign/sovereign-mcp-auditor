@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+- The proxy could cut off a server's last output. It exited as soon as the server process did, but the server's final bytes could still be unread in the pipe, or read and still queued on the way to the AI tool. In a local Linux test with a 4 MB reply written just before exit, 95 to 100 of 100 concurrent runs lost data. The proxy now waits until the server's stdout and stderr have closed and its own output has been flushed (`src/proxyExit.js`). That wait is capped at 5 seconds after the server exits, so a grandchild that keeps the pipe open, or an AI tool that stops reading, cannot keep it alive.
+- A server killed by a signal made the proxy exit with 0, which reads as success. It now exits with 128 + the signal number, as a shell reports it. A normal exit code is passed through unchanged, as before.
+
 ### Changed
 - Development tooling: ESLint 10 (with `@eslint/js` 10 and `globals` 17) and vitest 5, with `vite` held at 6 as a direct development dependency. ESLint 10 requires Node.js 22.13, so building from a clone now needs Node 22.13 or newer (it was 22.12). Node 22.12 still builds, with engine warnings. The extension itself runs on VS Code's own Node and is not affected.
 - `src/jsonRpcFraming.js`: removed an assignment that was always overwritten, which ESLint 10's `no-useless-assignment` reports. No change in behaviour.
