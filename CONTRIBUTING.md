@@ -1,0 +1,42 @@
+# Contributing
+
+## Setup
+
+You need Node.js 22.12 or newer.
+
+```sh
+npm ci
+npm run check && npm run lint && npm test
+npm run check:package && npm run check:cli
+xvfb-run -a npm run test:e2e    # Linux; plain `npm run test:e2e` on Windows and macOS
+```
+
+`npm test` compiles first, because the scan worker and the ReDoS timing tests load the compiled files in `out/`. CI runs all of these on Node 22 and 24 on Linux, macOS and Windows, plus `npm audit` on the full dependency tree. Please make sure they pass locally before you open a pull request.
+
+## Where things live
+
+| Area | Files |
+| --- | --- |
+| Extension entry point, commands and UI wiring | `src/extension.ts` |
+| Traffic Inspector page | `src/auditorPanel.ts` (the view), `src/panelHtml.ts` (fills the template), `media/panel/` (HTML, CSS and script) |
+| Proxy (plain JavaScript; it runs as its own Node process) | `src/mcpProxy.js`, `src/proxySpawn.js`, `src/proxyArgs.js`, `src/jsonRpcFraming.js`, `src/rpcRouter.js` |
+| Config discovery, reading and rewriting | `src/configDiscovery.ts`, `src/configSources.ts`, `src/configReader.ts`, `src/configWriter.ts`, `src/json5.ts`, `src/jsonc.ts`, `src/yamlSubset.ts` |
+| Static analysis | `src/staticRules.ts` (the rules), `src/staticAnalyzer.ts` (the scan), `src/sourceScanner.ts` and `src/scanWorker.ts` (runs it in a worker thread with a deadline), `src/serverAudit.ts` (which file a server runs) |
+| Integrity checks | `src/definitionPins.ts`, `src/definitionLint.ts`, `src/hiddenText.ts`, `src/uiResources.ts`, `src/htmlScan.ts`, `src/argumentScan.ts` |
+| Command-line scan | `src/cli.ts`, `src/cliArgs.ts`, `src/scan.ts`, `src/scanReport.ts` |
+
+Tests sit next to the code as `*.test.ts`; `src/testSupport.ts` has the shared helpers. The end-to-end test is in `test/e2e/`.
+
+## Standards
+
+- **Tests.** Every behaviour change comes with a test that fails on the old code. Cover error and skip paths.
+- **Regular expressions over untrusted text** (server source, configs, tool definitions, web pages) must run in linear time: bound every repeat a hostile input can stretch, and never put two quantifiers that can match the same text next to each other or inside one another. `src/staticRules.redos.test.ts` times every static-analysis rule on 50,000-character hostile inputs (100 ms each), and `src/untrustedInput.redos.test.ts` does the same for the other entry points. A new rule is covered automatically; a new entry point needs a line there.
+- **New static-analysis rules** go in `src/staticRules.ts`, with a test of what they catch and of ordinary code they must not flag (`src/staticRules.test.ts`). Keep the README "Limits" list of what still gets past them honest.
+- **The CLI imports no VS Code API** (`src/cliIsolation.test.ts` checks it), and the extension ships no `node_modules`: only Node built-ins at run time.
+- **Lint** runs with zero warnings allowed, over `src`, `media`, `scripts` and `test`. Functions stay under the complexity cap in `eslint.config.mjs`; split before raising it.
+- **Comments** explain why, not history.
+- **Formatting.** See `.editorconfig`: 2 spaces, LF, UTF-8, final newline.
+
+## Security issues
+
+Please report them privately, as described in [SECURITY.md](SECURITY.md), not in a public issue.

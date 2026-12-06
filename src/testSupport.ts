@@ -7,6 +7,7 @@
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
+import { Worker } from "worker_threads";
 
 /** Create an empty temporary directory. The caller removes it with {@link removeDir}. */
 export function makeTempDir(label: string): string {
@@ -42,4 +43,94 @@ export function proxiedEntry(name: string, command: string, args: string[]): { c
       "--", command, ...args,
     ],
   };
+}
+
+/**
+ * The compiled scan worker. `npm test` compiles first (the `pretest` script),
+ * because a worker thread runs JavaScript, not the TypeScript vitest loads.
+ */
+export const COMPILED_SCAN_WORKER = path.join(__dirname, "..", "out", "scanWorker.js");
+
+/** A named input for a timing test. */
+export type LabelledInput = readonly [label: string, text: string];
+
+/** The slowest input a timing test saw. */
+export interface Timing {
+  worstLabel: string;
+  worstMs: number;
+}
+
+// Plain JavaScript so the worker needs no TypeScript loader. `run` is the
+// source of a function `(text) => void`; it is timed on every input.
+const TIMING_WORKER = `
+const { parentPort, workerData } = require("node:worker_threads");
+const { setup, inputs } = workerData;
+const run = new Function("require", setup)(require);
+try { run("warm-up"); } catch { /* see below */ }
+const times = [];
+for (const [label, text] of inputs) {
+  const started = performance.now();
+  try { run(text); } catch { /* a parser may reject the input; only the time matters */ }
+  times.push([label, performance.now() - started]);
+}
+parentPort.postMessage(times);
+`;
+
+/**
+ * Time `setup`'s function on every input in a worker thread.
+ *
+ * A catastrophic regex blocks the thread it runs on, so timing it in the test
+ * itself would hang the suite instead of failing it. In a worker the deadline
+ * still fires: the worker is terminated and the promise rejects. The default
+ * deadline sits under vitest's 5 s test timeout so this message is the one shown.
+ *
+ * @param setup body of a function that receives `require` and returns `(text) => void`
+ */
+export async function timeInWorker(setup: string, inputs: readonly LabelledInput[], what: string, deadlineMs = 4_000): Promise<Timing> {
+  const worker = new Worker(TIMING_WORKER, { eval: true, workerData: { setup, inputs } });
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    const times = await new Promise<[string, number][]>((resolve, reject) => {
+      timer = setTimeout(() => reject(new Error(`${what} did not finish within ${String(deadlineMs)} ms (catastrophic backtracking?)`)), deadlineMs);
+      worker.once("message", resolve);
+      worker.once("error", reject);
+    });
+    let worst: Timing = { worstLabel: "", worstMs: 0 };
+    for (const [label, ms] of times) if (ms >= worst.worstMs) worst = { worstLabel: label, worstMs: ms };
+    return worst;
+  } finally {
+    clearTimeout(timer);
+    await worker.terminate();
+  }
+}
+
+/** Time `pattern` run to exhaustion (every match, as the scanner lists them) on every input. */
+export function timeRegex(pattern: RegExp, inputs: readonly LabelledInput[], deadlineMs?: number): Promise<Timing> {
+  const flags = pattern.flags.includes("g") ? pattern.flags : `${pattern.flags}g`;
+  const setup = `const p = new RegExp(${JSON.stringify(pattern.source)}, ${JSON.stringify(flags)});
+return (text) => { for (const m of text.matchAll(p)) void m; };`;
+  return timeInWorker(setup, inputs, `/${pattern.source}/`, deadlineMs);
+}
+
+/** Length of every hostile input: big enough that a quadratic pattern takes seconds. */
+export const HOSTILE_LENGTH = 50_000;
+
+const FILLERS = [" ", "\t", "\n", "a", "Z", "0", "_", "-", ".", ",", "'", '"', "`", "(", ")", "[", "{", "$", "=", ":", "/", "\\", "+", "<", "#", "%", "&", "@"];
+
+/**
+ * Inputs shaped to make a backtracking regex slow: one character repeated,
+ * and every word the pattern itself contains followed by a long run (the
+ * `SELECT` + 10,000 spaces that froze the old SQL rule), or repeated with a
+ * separator (the `token` repeated that made the credential rule quadratic).
+ */
+export function hostileInputs(pattern?: RegExp): LabelledInput[] {
+  const fill = (unit: string): string => unit.repeat(Math.ceil(HOSTILE_LENGTH / unit.length)).slice(0, HOSTILE_LENGTH);
+  const inputs: LabelledInput[] = FILLERS.map((c) => [`${JSON.stringify(c)} x ${HOSTILE_LENGTH}`, fill(c)]);
+  inputs.push(["mixed word characters", fill("aZ0_")], ["spaces and words", fill("a b ")]);
+  const words = new Set((pattern?.source.replace(/\\[a-zA-Z]/g, " ") ?? "").match(/[A-Za-z_]{2,}/g) ?? []);
+  for (const word of words) {
+    for (const run of [" ", "a", "_", "(", "'"]) inputs.push([`${word} then ${JSON.stringify(run)} x ${HOSTILE_LENGTH}`, word + fill(run)]);
+    for (const sep of [" ", "=", "", "'", "(", "."]) inputs.push([`(${word}${JSON.stringify(sep)}) repeated`, fill(word + sep)]);
+  }
+  return inputs;
 }

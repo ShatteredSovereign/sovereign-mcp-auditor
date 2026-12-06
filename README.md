@@ -12,7 +12,7 @@ A traffic inspector for [Model Context Protocol](https://modelcontextprotocol.io
 
 Install the extension from this repository. There is no pre-built download (no GitHub Release with a `.vsix` attached), so you build the package locally.
 
-You need git, [Node.js](https://nodejs.org) 20.18 or newer (the packaging tool requires it), and VS Code 1.85+ or Cursor.
+You need git, [Node.js](https://nodejs.org) 22.12 or newer (the test runner and the packaging tool need it; CI runs Node 22 and 24), and VS Code 1.85+ or Cursor. `npm ci` installs the pinned packaging tool (`@vscode/vsce`), so nothing is downloaded at packaging time.
 
 1. Clone the repository, install dependencies, and build the `.vsix`:
 
@@ -48,13 +48,13 @@ node out/cli.js scan --workspace ~/code/my-agent  # another project
 node out/cli.js scan --json --no-global           # JSON, workspace files only (handy in CI)
 ```
 
-`npm run scan -- --workspace <dir>` does the same as `node out/cli.js scan --workspace <dir>`. If you want the command on your `PATH`, `npm link` in the clone adds `sovereign-mcp-auditor`.
+`npm run -s scan -- --workspace <dir>` does the same as `node out/cli.js scan --workspace <dir>`. Keep the `-s` when you want `--json`: without it npm prints its own banner first, and the output is no longer valid JSON. If you want the command on your `PATH`, `npm link` in the clone adds `sovereign-mcp-auditor`.
 
 | Exit code | Meaning |
 | --- | --- |
 | 0 | Scan finished; no server's source has a critical or high finding |
 | 1 | At least one server's source has a critical or high finding |
-| 2 | Bad command line, a `--workspace` that is not a folder, or the scan could not run |
+| 2 | Bad command line (including no command at all), a `--workspace` that is not a folder, or the scan could not run |
 | 3 | Nothing critical or high, but some config files exist and could not be read (each is named) |
 
 What the report shows and leaves out:
@@ -86,7 +86,7 @@ Where each location comes from: Claude Code's [MCP scopes](https://code.claude.c
 - **Traffic inspector** — each call with time, server, method, latency and status, with expandable request and response. Filter by server, errors or slow calls.
 - **Server health** — per-server call count, success rate, average and 95th-percentile latency.
 - **Status bar** — shows the number of calls seen, and turns to a warning when a server's success rate drops below 50% after a few calls.
-- **Static analysis** *(on by default)*: a pattern scan of a local server's source. It looks for code that runs other programs, deletes files, makes network calls, runs code built at runtime, uses SQL, reads environment variables, or has secrets written into it. Comments are skipped, and each language (JavaScript/TypeScript, Python, Go, Rust) has its own patterns. A URL in a string is noted as information and does not raise the risk level. The scanned file is the script the server's command runs: for `node server.js --port 3000` that is `server.js`. Option values are skipped, and relative paths are resolved against the entry's `cwd` or the workspace. Servers run from a package (`npx`, `uvx`, `python -m`), inline code, a container or a compiled program are shown as **not scanned**, with the reason, rather than as low risk.
+- **Static analysis** *(on by default)*: a pattern scan of a local server's source. It looks for code that runs other programs, deletes files, makes network calls, runs code built at runtime, uses SQL, reads environment variables, or has secrets written into it. It also flags common ways to hide those: a module name that is not a plain string (`require("child" + "_process")`, a variable, escapes), a method name built from strings (`cp["ex" + "ec"]`), and decoding (base64, hex, character codes). Each of those is medium alone, and high when two occur within ten lines of each other or when a module loaded by a computed name sits next to an `exec` or `spawn` call. The scan runs in a worker thread with a time limit, so a huge or hostile file cannot freeze the editor. Comments are skipped, and each language (JavaScript/TypeScript, Python, Go, Rust) has its own patterns. A URL in a string is noted as information and does not raise the risk level. The scanned file is the script the server's command runs: for `node server.js --port 3000` that is `server.js`. Option values are skipped, and relative paths are resolved against the entry's `cwd` or the workspace. Servers run from a package (`npx`, `uvx`, `python -m`), inline code, a container or a compiled program are shown as **not scanned**, with the reason, rather than as low risk.
 - **Egress monitor** *(on by default)* — polls the operating system's connection table and warns when the server process the auditor launched holds a connection to a non-private address. See [Limits](#limits).
 
 ## Integrity checks
@@ -237,22 +237,24 @@ Traffic is kept in memory only (the most recent 500 calls) and is cleared when t
   - Variables are not expanded: `${env:VAR}` (Windsurf), `${VAR}` (Claude Code, Hermes) and similar in a command or path. A server whose command is a variable shows as not scanned. Servers marked disabled (`enabled: false`, `disabled: true`) are still listed and scanned.
 - **Command-line scan.** Static analysis only, with the same limits as above. A repeated key in a config keeps its last value, as `JSON.parse`, VS Code, Claude Code and PyYAML do; a tool that kept the first one instead would start a server the scan does not show. Config files over 64 MiB are skipped and named. A file swapped for a different kind of file between the size check and the read (a race only another local user or process could set up) is not defended against.
 - Static analysis is pattern matching, not a parser or a data-flow analysis. It points at lines worth reading; a clean result does not mean a server is safe, and a finding does not mean it is malicious. It scans only the script file the command names (or a folder, if the command names one), not the packages it imports. Files over 2 MB, `node_modules`, `dist`, `build`, virtualenvs and `target` folders are skipped. Files it cannot read are counted in the summary.
+- Code written to hide from a pattern scan can still get past it. Not caught: a method called through a variable key (`cp[name]()`), through `Reflect` or an alias chain, or taken by destructuring with a computed key; code in the packages a server imports; minified bundles (scanned, but with little to go on); native addons and WebAssembly; and code downloaded or decoded at run time and run in a way none of the rules name. The egress monitor watches what a server actually does, which a pattern scan cannot.
+- Scan budgets: each file gets 3 s, and a file that runs out is reported as partly scanned; each server gets 30 s in a worker thread with a 512 MB heap, and a scan that runs past that is stopped and the server shown as not scanned, with the reason. At most 25 findings per rule per file are kept. Two of the hiding signals count as high only within ten lines of each other, so a big file that decodes base64 in one place and loads a plugin by path in another stays medium. A name around a credential keyword is matched up to 64 characters, and a `SELECT` column list up to 1,000.
 - The rewritten entry runs the proxy with `node`, so Node.js must be on the `PATH` your AI tool sees.
 - Monitoring lasts while the editor window is open. Closing it restores your configs; reopening it rewrites them again. Servers that your AI tool started before the auditor activated are not routed through it until they restart.
 - Crash recovery runs when a window next starts with the auditor installed. Until then, a crashed window's files still point at the proxy (the servers keep working; their traffic is just not shown). A recovered process id that the system has reused for another program looks alive, so recovery waits for the next start.
 - Two windows monitoring the same global file: the one that stops last puts the original back; the other's entries are left alone while it runs.
-- CI runs the unit tests and the end-to-end test with VS Code on Linux, Windows and macOS. Cursor and Claude Desktop themselves are not driven by the automated tests.
+- CI runs the unit tests and the end-to-end test with VS Code on Linux, Windows and macOS, on Node 22 and 24. Cursor and Claude Desktop themselves are not driven by the automated tests.
 - On Windows, a server command that is a `.cmd` or `.bat` launcher (such as `npx`) runs through `cmd.exe`, with each argument quoted and its special characters escaped, as `cross-spawn` does. The proxy reports to the extension over a named pipe there, and over a Unix socket elsewhere.
 - The proxy forwards messages through a Node process, which adds a small delay to each call; no overhead figure is claimed.
 
 ## Development
 
 ```sh
-npm ci
-npm run check && npm run lint && npm test   # typecheck, lint, unit and integration tests
+npm ci                                      # Node 22.12 or newer
+npm run check && npm run lint && npm test   # typecheck, lint, unit and integration tests (npm test compiles first: the scan worker runs from out/)
 npm run check:package                       # what the .vsix would contain
 npm run check:cli                           # build, then smoke-test node out/cli.js against test/fixtures/cli-workspace
-node scripts/stress-scan.mjs                # after a build: time and peak memory for huge and hostile configs
+node scripts/stress-scan.mjs                # after a build: time and peak memory for huge and hostile configs and sources
 npm run package                             # write sovereign-mcp-auditor-<version>.vsix
 xvfb-run -a npm run test:e2e                # end to end on Linux; plain `npm run test:e2e` on Windows and macOS
 ```
@@ -261,6 +263,6 @@ xvfb-run -a npm run test:e2e                # end to end on Linux; plain `npm ru
 
 ## Contributing and license
 
-Issues and pull requests are welcome at <https://github.com/ShatteredSovereign/sovereign-mcp-auditor>.
+Issues and pull requests are welcome at <https://github.com/ShatteredSovereign/sovereign-mcp-auditor>. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 MIT © 2026 Infinite Systems LLC. See [LICENSE](LICENSE).

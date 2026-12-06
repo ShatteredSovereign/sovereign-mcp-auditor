@@ -17,6 +17,7 @@ import { isProcessAlive, journalPathFor, loadSessions, removeJournal, saveSessio
 import { globalTrafficLog, TrafficLog } from "./trafficLog";
 import type { StaticAnalysisResult } from "./staticAnalyzer";
 import { auditServer } from "./serverAudit";
+import { createSourceScanner } from "./sourceScanner";
 import { startEgressMonitoring, stopEgressMonitoring, registerServerPid } from "./egressMonitor";
 import { locateProxyScript } from "./proxyLocator";
 import { parseProxyMessage, type ProxyMessage } from "./proxyMessages";
@@ -260,7 +261,7 @@ function attachEditorPanel(context: vscode.ExtensionContext, panel: vscode.Webvi
     traffic.dispose();
   });
   // Set last: the page posts "ready" as soon as it runs.
-  panel.webview.html = inspector.getHtmlForEditorTab();
+  panel.webview.html = inspector.getHtmlForEditorTab(panel.webview);
 }
 
 /** Send a message to the editor-tab inspector, if open. The sidebar view is updated through {@link AuditorPanel}. */
@@ -497,28 +498,35 @@ function reportConfigProblems(): void {
   );
 }
 
+/**
+ * Scan each local server's source in a worker thread (sourceScanner.ts), so a
+ * huge or hostile source cannot freeze the extension host, and show the results
+ * as they arrive.
+ */
 async function runStaticAnalysis(configs: McpConfig[]): Promise<void> {
   const context = { workspaceRoot: workspaceRoot(), platform: process.platform };
-  for (const config of configs) for (const server of config.servers) {
-    if (server.transport !== "stdio" || !server.command) continue;
-    const result = auditServer(server, config.scope, context);
-
-    if (result.riskLevel === "critical" || result.riskLevel === "high") {
-      const action = await vscode.window.showWarningMessage(
-        `Static Analysis — ${server.name}: ${result.summary}`,
-        "View Report",
-        "Dismiss"
-      );
-      if (action === "View Report") {
-        vscode.commands.executeCommand("sovereign-mcp-auditor.panel.focus");
-      }
+  const scanner = createSourceScanner();
+  try {
+    for (const config of configs) for (const server of config.servers) {
+      if (server.transport !== "stdio" || !server.command) continue;
+      reportStaticAnalysis(server.name, await auditServer(server, config.scope, context, scanner));
     }
-
-    // Send findings to panel
-    staticResults.set(server.name, result);
-    auditorPanel?.updateStaticAnalysis(server.name, result);
-    broadcast({ type: "static-analysis", serverName: server.name, result });
+  } finally {
+    await scanner.close();
   }
+}
+
+/** Show one server's scan in the inspectors, and warn about critical or high findings without holding up the next scan. */
+function reportStaticAnalysis(serverName: string, result: StaticAnalysisResult): void {
+  staticResults.set(serverName, result);
+  auditorPanel?.updateStaticAnalysis(serverName, result);
+  broadcast({ type: "static-analysis", serverName, result });
+  if (result.riskLevel !== "critical" && result.riskLevel !== "high") return;
+  void vscode.window
+    .showWarningMessage(`Static Analysis — ${serverName}: ${result.summary}`, "View Report", "Dismiss")
+    .then((action) => {
+      if (action === "View Report") void vscode.commands.executeCommand("sovereign-mcp-auditor.panel.focus");
+    });
 }
 
 async function disableMonitoring(): Promise<void> {

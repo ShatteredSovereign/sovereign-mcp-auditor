@@ -36,11 +36,18 @@ function moduleGraph(entry: string): { files: Set<string>; external: Set<string>
 }
 
 describe("CLI isolation", () => {
+  const builtins = new Set(["fs", "path", "os", "crypto", "worker_threads"]);
+
   it("imports no vscode API and only Node built-ins", () => {
     const { files, external } = moduleGraph(path.join(__dirname, "cli.ts"));
     expect(files.size).toBeGreaterThan(5);
     expect([...external]).not.toContain("vscode");
-    const builtins = new Set(["fs", "path", "os", "crypto"]);
+    expect([...external].filter((m) => !builtins.has(m))).toEqual([]);
+  });
+
+  // The scan worker is loaded by file name, not imported, so the graph above does not reach it.
+  it("keeps the scan worker free of the vscode API too", () => {
+    const { external } = moduleGraph(path.join(__dirname, "scanWorker.ts"));
     expect([...external].filter((m) => !builtins.has(m))).toEqual([]);
   });
 });

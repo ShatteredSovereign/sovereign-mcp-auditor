@@ -78,4 +78,28 @@ describe("escapeWindowsArgument", () => {
     expect(escapeWindowsArgument('say "hi"', false)).toBe('^"say^ \\^"hi\\^"^"');
     expect(escapeWindowsArgument("C:\\dir\\", false)).toBe('^"C:\\dir\\\\^"');
   });
+
+  it("quotes exactly as the regex form it replaced (cross-spawn's), on random input", () => {
+    // The old two-regex form, kept here as the reference: it was quadratic on
+    // long runs of backslashes, so the module now does the same in one pass.
+    const reference = (arg: string): string => arg.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\*)$/, "$1$1");
+    const alphabet = ['\\', '"', "a", " ", "&", "%", "^"];
+    let seed = 7;
+    const next = (): number => (seed = (seed * 1103515245 + 12345) % 2 ** 31);
+    for (let i = 0; i < 2_000; i++) {
+      const arg = Array.from({ length: next() % 12 }, () => alphabet[next() % alphabet.length]).join("");
+      expect(escapeWindowsArgument(arg, false), JSON.stringify(arg)).toBe(caret(`"${reference(arg)}"`));
+    }
+  });
+
+  it("quotes 50,000 backslashes in linear time", () => {
+    const started = performance.now();
+    escapeWindowsArgument(`${"\\".repeat(50_000)}a`, true);
+    expect(performance.now() - started).toBeLessThan(100);
+  });
 });
+
+/** cmd.exe caret escaping, as the module applies it. */
+function caret(text: string): string {
+  return text.replace(/([()\][%!^"`<>&|;, *?])/g, "^$1");
+}

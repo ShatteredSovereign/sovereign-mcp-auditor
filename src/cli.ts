@@ -14,6 +14,7 @@ import * as path from "path";
 import { parseCliArgs, USAGE } from "./cliArgs";
 import type { Host } from "./configDiscovery";
 import { runScan } from "./scan";
+import type { SourceScanner } from "./sourceScanner";
 import { EXIT_OK, EXIT_USAGE, exitCodeFor, formatJson, formatText } from "./scanReport";
 
 export interface CliIo {
@@ -22,6 +23,8 @@ export interface CliIo {
   readonly cwd: string;
   /** The machine to scan; defaults to this process's. */
   readonly host?: Host;
+  /** Where sources are scanned; defaults to a worker thread with a deadline (sourceScanner.ts). */
+  readonly scanner?: SourceScanner;
 }
 
 function version(): string {
@@ -33,8 +36,8 @@ function version(): string {
   }
 }
 
-/** Run the CLI and return the exit code. Never throws. */
-export function main(argv: readonly string[], io: CliIo): number {
+/** Run the CLI and return the exit code. Never rejects. */
+export async function main(argv: readonly string[], io: CliIo): Promise<number> {
   const command = parseCliArgs(argv);
   if (command.kind === "error") {
     io.stderr(`sovereign-mcp-auditor: ${command.message}\n\n${USAGE}`);
@@ -53,7 +56,7 @@ export function main(argv: readonly string[], io: CliIo): number {
     return EXIT_USAGE;
   }
   try {
-    const report = runScan({ workspaceRoot: workspace, includeGlobal: command.includeGlobal, host: io.host });
+    const report = await runScan({ workspaceRoot: workspace, includeGlobal: command.includeGlobal, host: io.host, scanner: io.scanner });
     io.stdout(command.json ? formatJson(report) : formatText(report));
     return exitCodeFor(report);
   } catch (err) {
@@ -63,9 +66,11 @@ export function main(argv: readonly string[], io: CliIo): number {
 }
 
 if (require.main === module) {
-  process.exitCode = main(process.argv.slice(2), {
+  void main(process.argv.slice(2), {
     stdout: (text) => process.stdout.write(`${text}\n`),
     stderr: (text) => process.stderr.write(`${text}\n`),
     cwd: process.cwd(),
+  }).then((code) => {
+    process.exitCode = code;
   });
 }

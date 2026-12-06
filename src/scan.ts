@@ -13,6 +13,7 @@
 import { discoverMcpConfigs, type DiscoveryOptions, type Host, currentHost } from "./configDiscovery";
 import { sourceInfo, type ConfigScope } from "./configSources";
 import { auditServer, redactUrl } from "./serverAudit";
+import { createSourceScanner, type SourceScanner } from "./sourceScanner";
 import type { McpServerConfig } from "./configFile";
 import { findHidden } from "./hiddenText";
 import type { StaticAnalysisResult, StaticFinding } from "./staticAnalyzer";
@@ -51,6 +52,8 @@ export interface ScanReport {
 
 export interface ScanOptions extends DiscoveryOptions {
   readonly host?: Host;
+  /** Where server sources are scanned. Default: a worker thread with a deadline per server, closed when the scan ends. */
+  readonly scanner?: SourceScanner;
 }
 
 const REDACTED_CATEGORIES = new Set(["hardcoded-credential"]);
@@ -60,43 +63,48 @@ function safeFinding(finding: StaticFinding): StaticFinding {
 }
 
 /** Discover and scan. Read-only: nothing on disk is written. */
-export function runScan(options: ScanOptions): ScanReport {
+export async function runScan(options: ScanOptions): Promise<ScanReport> {
   const host = options.host ?? currentHost();
   const discovery = discoverMcpConfigs(options, host);
   const counts: Record<RiskLevel, number> = { critical: 0, high: 0, medium: 0, clean: 0, "not-scanned": 0 };
   const context = { workspaceRoot: options.workspaceRoot, platform: host.platform, confineWorkspaceSources: true };
+  const scanner = options.scanner ?? createSourceScanner();
   // Many servers often start the same script; scan each source once per run.
-  const cache = new Map<string, StaticAnalysisResult>();
-  const audit = (server: McpServerConfig, scope: ConfigScope): StaticAnalysisResult => {
+  const cache = new Map<string, Promise<StaticAnalysisResult>>();
+  const audit = async (server: McpServerConfig, scope: ConfigScope): Promise<StaticAnalysisResult> => {
     const key = JSON.stringify([scope, server.transport, server.command, server.args, server.url, (server.raw as Record<string, unknown>)?.["cwd"]]);
-    const cached = cache.get(key);
-    if (cached) return { ...cached, serverName: server.name };
-    const result = auditServer(server, scope, context);
-    cache.set(key, result);
-    return result;
+    let pending = cache.get(key);
+    if (!pending) {
+      pending = auditServer(server, scope, context, scanner);
+      cache.set(key, pending);
+    }
+    return { ...(await pending), serverName: server.name };
   };
 
-  const configs = discovery.configs.map((config): ScannedConfig => ({
-    harness: config.harness,
-    label: config.label,
-    filePath: config.filePath,
-    scope: config.scope,
-    servers: config.servers.map((server): ScannedServer => {
-      const result = audit(server, config.scope);
-      counts[result.riskLevel] += 1;
-      return {
-        name: server.name,
-        nameFlags: findHidden(server.name).map((f) => f.kind),
-        transport: server.transport,
-        target: server.command ?? (server.url ? redactUrl(server.url) : ""),
-        riskLevel: result.riskLevel,
-        // The analyzer's own not-scanned text mentions runtime monitoring, which the CLI does not do.
-        summary: result.scanned ? result.summary : `Not scanned: ${result.reason ?? "unknown reason"}.`,
-        sourcePath: result.scanned ? result.sourcePath : undefined,
-        findings: result.findings.map(safeFinding),
-      };
-    }),
-  }));
+  const configs: ScannedConfig[] = [];
+  try {
+    for (const config of discovery.configs) {
+      const servers: ScannedServer[] = [];
+      for (const server of config.servers) {
+        const result = await audit(server, config.scope);
+        counts[result.riskLevel] += 1;
+        servers.push({
+          name: server.name,
+          nameFlags: findHidden(server.name).map((f) => f.kind),
+          transport: server.transport,
+          target: server.command ?? (server.url ? redactUrl(server.url) : ""),
+          riskLevel: result.riskLevel,
+          // The analyzer's own not-scanned text mentions runtime monitoring, which the CLI does not do.
+          summary: result.scanned ? result.summary : `Not scanned: ${result.reason ?? "unknown reason"}.`,
+          sourcePath: result.scanned ? result.sourcePath : undefined,
+          findings: result.findings.map(safeFinding),
+        });
+      }
+      configs.push({ harness: config.harness, label: config.label, filePath: config.filePath, scope: config.scope, servers });
+    }
+  } finally {
+    if (!options.scanner) await scanner.close();
+  }
 
   return {
     workspace: options.workspaceRoot,

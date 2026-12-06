@@ -2,14 +2,16 @@
  * @file serverAudit.ts
  * @description Static analysis of one configured server: work out where its
  * source is on disk from its command line (sourcePath.ts) and scan it
- * (staticAnalyzer.ts). The extension and the CLI both call
- * {@link auditServer}; neither repeats the steps.
+ * (staticAnalyzer.ts, through a {@link SourceScanner} so the scan runs off the
+ * caller's thread). The extension and the CLI both call {@link auditServer};
+ * neither repeats the steps.
  */
 
 import type { McpServerConfig } from "./configFile";
 import type { ConfigScope } from "./configSources";
 import { pickSourcePath } from "./sourcePath";
-import { analyzeServerSource, notScanned, type StaticAnalysisResult } from "./staticAnalyzer";
+import { notScanned, type StaticAnalysisResult } from "./staticAnalyzer";
+import type { SourceScanner } from "./sourceScanner";
 import { staysInside } from "./pathContainment";
 
 export interface AuditContext {
@@ -26,7 +28,7 @@ export interface AuditContext {
 }
 
 /** Scan the source of `server`, which came from a file of `scope`. Remote and unscannable servers get a not-scanned result that says why. */
-export function auditServer(server: McpServerConfig, scope: ConfigScope, context: AuditContext): StaticAnalysisResult {
+export async function auditServer(server: McpServerConfig, scope: ConfigScope, context: AuditContext, scanner: SourceScanner): Promise<StaticAnalysisResult> {
   if (server.transport !== "stdio" || !server.command) {
     const where = server.url ? redactUrl(server.url) : "no command";
     return notScanned(server.name, where, server.transport === "unknown" ? "the transport is not one the auditor reads" : `a remote (${server.transport}) server has no local source`);
@@ -42,7 +44,7 @@ export function auditServer(server: McpServerConfig, scope: ConfigScope, context
   if (context.confineWorkspaceSources && scope === "workspace" && context.workspaceRoot && !staysInside(pick.path, context.workspaceRoot)) {
     return notScanned(server.name, pick.path, "a workspace config points outside the workspace, which the CLI does not follow");
   }
-  return analyzeServerSource(server.name, pick.path);
+  return scanner.scan(server.name, pick.path);
 }
 
 /** A URL without credentials, query or fragment, safe to print. Non-URLs come back as a placeholder. */

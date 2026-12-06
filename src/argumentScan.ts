@@ -61,7 +61,7 @@ const TOKEN_SPLIT = /[^A-Za-z0-9_.-]+/;
 /** Tokens longer than this are not credentials of any format above. */
 const MAX_TOKEN = 8192;
 
-/** `-----BEGIN RSA PRIVATE KEY-----`, `-----BEGIN OPENSSH PRIVATE KEY-----`, ... (bounded). */
+/** `-----BEGIN RSA PRIVATE KEY-----`, `-----BEGIN OPENSSH PRIVATE KEY-----`, ... (bounded). guardrails:allow (examples, not keys) */
 const PRIVATE_KEY = /-----BEGIN (?:[A-Z0-9]{1,16} ){0,3}PRIVATE KEY(?: BLOCK)?-----/;
 /** `scheme://user:password@host`; every quantifier is bounded. */
 const URL_WITH_PASSWORD = /\b[a-z][a-z0-9+.-]{1,20}:\/\/[^\s/:@]{1,128}:([^\s/@]{3,256})@/i;

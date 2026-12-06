@@ -1,13 +1,14 @@
 {
   "name": "sovereign-mcp-auditor",
   "displayName": "Sovereign MCP Auditor",
-  "description": "See exactly what your AI is doing with MCP \u2014 traffic inspector, error detection, and latency monitoring for all your MCP servers.",
+  "description": "See what your AI tools do over MCP: a traffic inspector, error detection and latency monitoring for your MCP servers.",
   "version": "0.1.4",
   "publisher": "TylerTolbert",
   "license": "MIT",
   "icon": "media/icon.png",
   "engines": {
-    "vscode": "^1.85.0"
+    "vscode": "^1.85.0",
+    "node": ">=22.12.0"
   },
   "categories": [
     "Debuggers",
@@ -139,23 +140,31 @@
     "build": "tsc -p ./",
     "check": "tsc --noEmit -p ./",
     "watch": "tsc -watch -p ./",
-    "lint": "eslint src --max-warnings 0",
+    "lint": "eslint src media scripts test --max-warnings 0",
     "test": "vitest run",
     "check:package": "npm run compile && node scripts/check-package.mjs",
-    "package": "npx --yes @vscode/vsce package",
+    "package": "vsce package",
     "test:e2e": "node test/e2e/run.mjs",
     "scan": "node out/cli.js scan",
-    "check:cli": "npm run compile && node scripts/check-cli.mjs"
+    "check:cli": "npm run compile && node scripts/check-cli.mjs",
+    "pretest": "npm run compile"
   },
   "devDependencies": {
     "@eslint/js": "^9.0.0",
-    "@types/node": "^20.0.0",
+    "@types/node": "^22.20.7",
     "@types/vscode": "^1.85.0",
     "@vscode/test-electron": "^3.1.0",
+    "@vscode/vsce": "4.1.1",
     "eslint": "^9.0.0",
+    "globals": "^14.0.0",
     "playwright-core": "^1.65.2",
     "typescript": "^5.3.0",
     "typescript-eslint": "^8.0.0",
     "vitest": "^4.1.6"
+  },
+  "overrides": {
+    "@vscode/vsce": {
+      "minimatch": "^11.0.10"
+    }
   }
 }

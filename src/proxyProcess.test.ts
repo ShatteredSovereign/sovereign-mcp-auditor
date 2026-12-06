@@ -230,8 +230,21 @@ describe("mcpProxy.js", () => {
       await new Promise((r) => setTimeout(r, 25));
     }
 
-    // Pass-through is byte for byte, hostile content included.
-    expect(out).toBe((JSON.parse(fs.readFileSync(log, "utf8")) as string[]).join(""));
+    // Pass-through is byte for byte, hostile content included. The proxy's report
+    // over the socket can arrive before its stdout does, so wait for the bytes too.
+    const sent = (): string => (JSON.parse(fs.readFileSync(log, "utf8")) as string[]).join("");
+    // The fixture rewrites its log on each send, so a read can catch it half written.
+    const sentSoFar = (): string | undefined => {
+      try {
+        return sent();
+      } catch {
+        return undefined;
+      }
+    };
+    while (out !== sentSoFar() && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    expect(out).toBe(sent());
     const traffic = messages.filter((m) => m.type === "request" || m.type === "notification" || m.type === "response");
     expect(traffic.map((m) => [m.type, m.initiator, "method" in m ? m.method : undefined])).toEqual([
       ["request", "client", "tools/list"],

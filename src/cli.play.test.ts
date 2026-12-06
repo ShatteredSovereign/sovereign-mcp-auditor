@@ -9,7 +9,8 @@ import * as path from "path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { main } from "./cli";
 import type { Host } from "./configDiscovery";
-import { makeTempDir, removeDir } from "./testSupport";
+import { createSourceScanner } from "./sourceScanner";
+import { COMPILED_SCAN_WORKER, makeTempDir, removeDir } from "./testSupport";
 
 let root: string;
 let home: string;
@@ -22,11 +23,17 @@ function write(file: string, text: string): string {
   return file;
 }
 
-function run(...argv: string[]): { code: number; out: string; err: string } {
+/** Run the CLI in-process, scanning in the real worker thread. */
+async function run(...argv: string[]): Promise<{ code: number; out: string; err: string }> {
   let out = "";
   let err = "";
-  const code = main(argv, { stdout: (t) => (out += t), stderr: (t) => (err += t), cwd: workspace, host });
-  return { code, out, err };
+  const scanner = createSourceScanner({ workerFile: COMPILED_SCAN_WORKER });
+  try {
+    const code = await main(argv, { stdout: (t) => (out += t), stderr: (t) => (err += t), cwd: workspace, host, scanner });
+    return { code, out, err };
+  } finally {
+    await scanner.close();
+  }
 }
 
 /** Hash of every file under `dir`, to prove a scan wrote nothing. */
@@ -59,8 +66,8 @@ beforeEach(() => {
 afterEach(() => removeDir(root));
 
 describe("sovereign-mcp-auditor scan (play-test)", () => {
-  it("finds every harness's config, scans local sources, and exits 1 on a critical finding", () => {
-    const { code, out } = run("scan", "--json");
+  it("finds every harness's config, scans local sources, and exits 1 on a critical finding", async () => {
+    const { code, out } = await run("scan", "--json");
     expect(code).toBe(1);
     const report = JSON.parse(out);
     expect(report.configs.map((c: { harness: string }) => c.harness)).toEqual(["Claude Code", "Devin", "Claude Code", "Claude Code", "Windsurf", "OpenClaw", "Hermes Agent"]);
@@ -73,73 +80,73 @@ describe("sovereign-mcp-auditor scan (play-test)", () => {
     expect(report.exitCode).toBe(1);
   });
 
-  it("never prints env values, arguments, URL queries, account data or credential snippets", () => {
+  it("never prints env values, arguments, URL queries, account data or credential snippets", async () => {
     for (const args of [["scan"], ["scan", "--json"]]) {
-      const { out } = run(...args);
+      const { out } = await run(...args);
       for (const secret of ["SECRET-ENV", "SECRET-ARG", "SECRET-QUERY", "me@example.com", "sk-live-1234567890abcdefghij"]) expect(out, `${args} ${secret}`).not.toContain(secret);
     }
   });
 
-  it("shows hidden characters in names as visible markers in text output", () => {
-    const { out } = run("scan");
+  it("shows hidden characters in names as visible markers in text output", async () => {
+    const { out } = await run("scan");
     expect(out).not.toContain("\u001b");
     expect(out).not.toContain("\u202e");
     expect(out).toContain("⟦ESC⟧[2Jsneaky⟦U+202E bidi⟧");
     expect(out).toMatch(/sneaky.*⚠ name has bidi-control, ansi-escape characters/);
   });
 
-  it("flags a look-alike (mixed-script) server name", () => {
+  it("flags a look-alike (mixed-script) server name", async () => {
     write(path.join(workspace, ".mcp.json"), JSON.stringify({ mcpServers: { "fіlesystem": { command: "npx", args: ["x"] } } })); // Cyrillic і
-    const report = JSON.parse(run("scan", "--json", "--no-global").out);
+    const report = JSON.parse((await run("scan", "--json", "--no-global")).out);
     expect(report.configs[0].servers[0].nameFlags).toEqual(["mixed-script"]);
   });
 
-  it("is read-only: no file anywhere changes", () => {
+  it("is read-only: no file anywhere changes", async () => {
     const before = snapshot(root);
-    run("scan");
-    run("scan", "--json");
+    await run("scan");
+    await run("scan", "--json");
     expect(snapshot(root)).toEqual(before);
   });
 
-  it("with --no-global reads only the workspace's own files", () => {
-    const report = JSON.parse(run("scan", "--json", "--no-global").out);
+  it("with --no-global reads only the workspace's own files", async () => {
+    const report = JSON.parse((await run("scan", "--json", "--no-global")).out);
     expect(report.configs.map((c: { filePath: string }) => path.relative(workspace, c.filePath))).toEqual([".mcp.json", path.join(".devin", "mcp_config.json")]);
     expect(report.searched.every((s: { filePath: string }) => s.filePath.startsWith(workspace))).toBe(true);
   });
 
-  it("exits 3 when a config cannot be read and nothing is critical or high, and names the file", () => {
+  it("exits 3 when a config cannot be read and nothing is critical or high, and names the file", async () => {
     fs.rmSync(path.join(workspace, ".mcp.json"));
     write(path.join(home, ".openclaw", "openclaw.json"), "{ mcp: { servers: { $include: './mcp.json5' } } }");
-    const { code, out } = run("scan");
+    const { code, out } = await run("scan");
     expect(code).toBe(3);
     expect(out).toMatch(/could not be read[\s\S]*openclaw\.json: .*\$include/);
   });
 
-  it("exits 0 for a clean machine and 2 for a bad command line or a missing folder", () => {
+  it("exits 0 for a clean machine and 2 for a bad command line or a missing folder", async () => {
     removeDir(home);
     fs.rmSync(path.join(workspace, ".mcp.json"));
-    expect(run("scan").code).toBe(0);
-    expect(run("scan", "--bogus").code).toBe(2);
-    const missing = run("scan", "--workspace", path.join(root, "nope"));
+    expect((await run("scan")).code).toBe(0);
+    expect((await run("scan", "--bogus")).code).toBe(2);
+    const missing = await run("scan", "--workspace", path.join(root, "nope"));
     expect(missing.code).toBe(2);
     expect(missing.err).toMatch(/is not a folder/);
-    expect(run("--version").out).toMatch(/^\d+\.\d+\.\d+/);
+    expect((await run("--version")).out).toMatch(/^\d+\.\d+\.\d+/);
   });
 
-  it("reports an empty machine plainly", () => {
+  it("reports an empty machine plainly", async () => {
     removeDir(home);
     fs.rmSync(path.join(workspace, ".mcp.json"));
     fs.rmSync(path.join(workspace, ".devin"), { recursive: true });
-    const { code, out } = run("scan");
+    const { code, out } = await run("scan");
     expect(code).toBe(0);
     expect(out).toMatch(/No MCP config with servers found/);
   });
 });
 
 describe("scan report details", () => {
-  it("scans a shared script once but reports every server by its own name", () => {
+  it("scans a shared script once but reports every server by its own name", async () => {
     write(path.join(workspace, ".mcp.json"), JSON.stringify({ mcpServers: { one: { command: "node", args: ["server.js"] }, two: { command: "node", args: ["server.js"] } } }));
-    const report = JSON.parse(run("scan", "--json", "--no-global").out);
+    const report = JSON.parse((await run("scan", "--json", "--no-global")).out);
     const claude = report.configs.find((c: { harness: string }) => c.harness === "Claude Code");
     expect(claude.servers.map((s: { name: string; riskLevel: string }) => [s.name, s.riskLevel])).toEqual([["one", "critical"], ["two", "critical"]]);
   });

@@ -33,15 +33,33 @@ const CMD_SHIM_IN_BIN = /node_modules[\\/]\.bin[\\/][^\\/]+\.cmd$/i;
  * @returns {string}
  */
 function escapeWindowsArgument(arg, doubleEscape) {
-  let quoted = String(arg);
-  // Backslashes before a double quote are doubled, and the quote is escaped.
-  quoted = quoted.replace(/(\\*)"/g, (_match, slashes) => `${slashes}${slashes}\\"`);
-  // Backslashes at the end are doubled so they do not escape the closing quote.
-  quoted = quoted.replace(/(\\*)$/, (_match, slashes) => slashes + slashes);
-  quoted = `"${quoted}"`;
+  let quoted = `"${escapeCrtQuotes(String(arg))}"`;
   quoted = caretEscape(quoted);
   if (doubleEscape) quoted = caretEscape(quoted);
   return quoted;
+}
+
+/**
+ * Backslashes before a double quote are doubled and the quote is escaped;
+ * backslashes at the end are doubled so they do not escape the closing quote.
+ * One pass, because the regex form (`/(\\*)"/g`, `/(\\*)$/`) re-reads every run
+ * of backslashes from each of its positions: 50,000 of them took over a second.
+ *
+ * @param {string} arg
+ * @returns {string}
+ */
+function escapeCrtQuotes(arg) {
+  let out = "";
+  let slashes = 0;
+  for (const ch of arg) {
+    if (ch === "\\") {
+      slashes += 1;
+      continue;
+    }
+    out += ch === '"' ? `${"\\".repeat(slashes * 2)}\\"` : `${"\\".repeat(slashes)}${ch}`;
+    slashes = 0;
+  }
+  return out + "\\".repeat(slashes * 2);
 }
 
 /**

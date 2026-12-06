@@ -8,8 +8,9 @@ describe("parseCliArgs", () => {
     expect(parseCliArgs(["scan", "--workspace=a b"])).toMatchObject({ workspace: "a b" });
   });
 
-  it("shows help with no arguments or -h, and the version with -v", () => {
-    expect(parseCliArgs([])).toEqual({ kind: "help" });
+  it("shows help with -h, the version with -v, and calls no command a usage error", () => {
+    expect(parseCliArgs([])).toEqual({ kind: "error", message: "no command given" });
+    expect(parseCliArgs(["-h"])).toEqual({ kind: "help" });
     expect(parseCliArgs(["scan", "--help"])).toEqual({ kind: "help" });
     expect(parseCliArgs(["-v"])).toEqual({ kind: "version" });
   });

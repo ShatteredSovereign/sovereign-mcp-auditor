@@ -11,7 +11,8 @@ import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const { checkPackageFiles } = require("../out/packagingRules.js");
 
-const listing = execFileSync("npx", ["--yes", "@vscode/vsce", "ls"], {
+// --no-install: use the vsce pinned in devDependencies, never a fresh download.
+const listing = execFileSync("npx", ["--no-install", "vsce", "ls"], {
   encoding: "utf-8",
   shell: process.platform === "win32",
 });
