@@ -2,7 +2,7 @@
 
 ## Setup
 
-You need Node.js 22.12 or newer.
+You need Node.js 22.13 or newer (ESLint 10 requires it).
 
 ```sh
 npm ci
