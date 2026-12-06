@@ -25,4 +25,4 @@ issue or pull request).
 
 ## Supported versions
 
-Only the latest commit on `main` is supported. The old VS Code Marketplace listing (0.1.0) is not supported; install from this repository.
+Only the latest commit on `main` is supported. Install from this repository (see the README).

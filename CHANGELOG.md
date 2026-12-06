@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Changed
+- Install and support docs no longer point at the VS Code Marketplace. The extension is installed from this repository: clone, `npm ci`, `npm run package`, then `code --install-extension` (or **Extensions: Install from VSIX…**). There is no pre-built GitHub Release download yet.
+
 ## 0.1.4 (2026-12-05)
 
 ### Added

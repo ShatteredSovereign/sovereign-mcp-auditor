@@ -10,22 +10,28 @@ A traffic inspector for [Model Context Protocol](https://modelcontextprotocol.io
 
 ## Install
 
-Install it from this repository. (The VS Code Marketplace listing still holds 0.1.0, which cannot start monitoring; don't use it.)
+Install the extension from this repository. There is no pre-built download (no GitHub Release with a `.vsix` attached), so you build the package locally.
 
 You need git, [Node.js](https://nodejs.org) 20.18 or newer (the packaging tool requires it), and VS Code 1.85+ or Cursor.
 
-1. Build the extension package:
+1. Clone the repository, install dependencies, and build the `.vsix`:
 
    ```sh
    git clone https://github.com/ShatteredSovereign/sovereign-mcp-auditor.git
    cd sovereign-mcp-auditor
    npm ci
-   npx --yes @vscode/vsce package
+   npm run package
    ```
 
-   This compiles the extension and writes `sovereign-mcp-auditor-0.1.4.vsix` in the folder.
+   This compiles the extension and writes `sovereign-mcp-auditor-<version>.vsix` in the folder. The version is the one in `package.json` (currently 0.1.4), so the file is `sovereign-mcp-auditor-0.1.4.vsix`.
 
-2. In VS Code or Cursor, open the Command Palette and run **Extensions: Install from VSIX…**, then pick that file. (From a terminal: `code --install-extension sovereign-mcp-auditor-0.1.4.vsix`, or `cursor --install-extension …`.)
+2. Install that file from a terminal:
+
+   ```sh
+   code --install-extension sovereign-mcp-auditor-0.1.4.vsix
+   ```
+
+   In Cursor, use `cursor --install-extension sovereign-mcp-auditor-0.1.4.vsix` instead. You can also open the Command Palette and run **Extensions: Install from VSIX…**, then pick the file.
 3. Run **Sovereign MCP Auditor: Enable Monitoring** from the Command Palette, or open the MCP Auditor view in the activity bar and click **Enable Monitoring**.
 4. Restart the MCP servers (or your AI tool) so they relaunch through the auditor. Calls appear in the view as they happen; **Sovereign MCP Auditor: Open Traffic Inspector** opens the same view in an editor tab.
 
@@ -188,6 +194,7 @@ Traffic is kept in memory only (the most recent 500 calls) and is cleared when t
 npm ci
 npm run check && npm run lint && npm test   # typecheck, lint, unit and integration tests
 npm run check:package                       # what the .vsix would contain
+npm run package                             # write sovereign-mcp-auditor-<version>.vsix
 xvfb-run -a npm run test:e2e                # end to end on Linux; plain `npm run test:e2e` on Windows and macOS
 ```
 

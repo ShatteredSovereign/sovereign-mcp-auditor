@@ -138,6 +138,7 @@
     "lint": "eslint src --max-warnings 0",
     "test": "vitest run",
     "check:package": "npm run compile && node scripts/check-package.mjs",
+    "package": "npx --yes @vscode/vsce package",
     "test:e2e": "node test/e2e/run.mjs"
   },
   "devDependencies": {
