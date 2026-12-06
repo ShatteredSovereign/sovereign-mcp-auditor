@@ -43,7 +43,7 @@ jobs:
         run: npm run package
       - name: Upload the .vsix
         if: runner.os == 'Linux' && matrix.node == 22
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: vsix
           path: "*.vsix"
@@ -73,7 +73,7 @@ jobs:
         run: npm run test:e2e
       - name: Upload screenshots and results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: e2e-artifacts-${{ matrix.os }}-node${{ matrix.node }}
           path: test/e2e/artifacts
