@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.1.6 (2026-12-06)
+
+This release stops the auditor's proxy from cutting off a server's last output, and reports a server killed by a signal as 128 + the signal number instead of 0. Development tooling also moves to ESLint 10, vitest 5 and vite 8, which raises the Node version needed to build from a clone to 22.13. The extension itself still runs on VS Code's own Node.
+
+Install from the `.vsix` attached to the GitHub Release, or build it from a clone (see README). Nothing is published to the VS Code Marketplace, Open VSX or npm.
+
 ### Fixed
 - The proxy could cut off a server's last output. It exited as soon as the server process did, but the server's final bytes could still be unread in the pipe, or read and still queued on the way to the AI tool. In a local Linux test with a 4 MB reply written just before exit, 95 to 100 of 100 concurrent runs lost data. The proxy now waits until the server's stdout and stderr have closed and its own output has been flushed (`src/proxyExit.js`). That wait is capped at 5 seconds after the server exits, so a grandchild that keeps the pipe open, or an AI tool that stops reading, cannot keep it alive.
 - A server killed by a signal made the proxy exit with 0, which reads as success. It now exits with 128 + the signal number, as a shell reports it. A normal exit code is passed through unchanged, as before.
