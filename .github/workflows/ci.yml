@@ -37,6 +37,17 @@ jobs:
         run: npm run check:package
       - name: CLI smoke (plain Node, no VS Code; read-only scan of a fixture workspace)
         run: node scripts/check-cli.mjs
+      # One .vsix per commit, from one fixed job, so a release can attach the exact file CI built.
+      - name: Build the .vsix
+        if: runner.os == 'Linux' && matrix.node == 22
+        run: npm run package
+      - name: Upload the .vsix
+        if: runner.os == 'Linux' && matrix.node == 22
+        uses: actions/upload-artifact@v4
+        with:
+          name: vsix
+          path: "*.vsix"
+          if-no-files-found: error
 
   e2e:
     # Installs the packaged .vsix into a fresh VS Code and drives it (see test/e2e/run.mjs).
