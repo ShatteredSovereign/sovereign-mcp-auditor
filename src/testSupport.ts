@@ -1,12 +1,14 @@
 /**
  * @file testSupport.ts
  * @description Helpers shared by the test files: temporary directories and a
- * builder for proxied server entries. Not part of the shipped extension.
+ * builder for proxied server entries, stream reading and regex timing. Not part
+ * of the shipped extension.
  */
 
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
+import type { Readable } from "stream";
 import { Worker } from "worker_threads";
 
 /** Create an empty temporary directory. The caller removes it with {@link removeDir}. */
@@ -43,6 +45,35 @@ export function proxiedEntry(name: string, command: string, args: string[]): { c
       "--", command, ...args,
     ],
   };
+}
+
+/**
+ * Read `stream` as UTF-8 text until `done` accepts everything read so far, and
+ * resolve with that text. It reacts to each chunk as it arrives, with no
+ * polling or timer, so a test waits exactly as long as the output takes; the
+ * test's own timeout is the only deadline. If the stream ends, closes or fails
+ * before `done` is satisfied, the promise rejects and says how much arrived,
+ * so a short output fails at once instead of timing out. Whatever arrives after
+ * `done` is satisfied is not read.
+ */
+export function readUntil(stream: Readable, done: (text: string) => boolean): Promise<string> {
+  return new Promise((resolve, reject) => {
+    let text = "";
+    // setEncoding decodes across chunk boundaries, so a character split between
+    // two chunks arrives whole.
+    const onData = (chunk: string): void => {
+      text += chunk;
+      if (done(text)) settle(() => resolve(text));
+    };
+    const onEnd = (): void => settle(() => reject(new Error(`stream ended after ${String(text.length)} characters, before the expected output`)));
+    const onError = (err: Error): void => settle(() => reject(err));
+    const settle = (finish: () => void): void => {
+      stream.off("data", onData).off("end", onEnd).off("close", onEnd).off("error", onError);
+      finish();
+    };
+    stream.setEncoding("utf8");
+    stream.on("data", onData).on("end", onEnd).on("close", onEnd).on("error", onError);
+  });
 }
 
 /**
