@@ -14,6 +14,18 @@
  * A grandchild that inherited the server's pipes, or an AI tool that stops
  * reading, could hold that wait open forever, so it is bounded: a fixed time
  * after the child exits, the proxy exits regardless.
+ *
+ * The proxy can also be the one told to go first. An AI tool that stops a
+ * server sends the process it launched (this proxy) SIGTERM, SIGINT or SIGHUP,
+ * or simply hangs up its end of the pipes. Either way the real server must
+ * stop too, or it is left running with nobody attached: the signal is passed
+ * on (forwardSignals), and a hang-up ends the server's input and, if it keeps
+ * running, stops it (onClientHangup). The proxy then exits through
+ * exitAfterChild with the server's code, as for any other server exit.
+ *
+ * The server can also go first while the AI tool is still sending: writes to
+ * its closed input are dropped instead of crashing the proxy
+ * (serverInputWriter).
  */
 
 "use strict";
@@ -96,4 +108,114 @@ function exitAfterChild(child, { outputs, exit, timeoutMs = DRAIN_TIMEOUT_MS, se
   });
 }
 
-module.exports = { exitAfterChild, exitCodeFor, DRAIN_TIMEOUT_MS };
+/** Signals an AI tool uses to stop a server it launched. Each is passed on to the real server. */
+const FORWARDED_SIGNALS = ["SIGTERM", "SIGINT", "SIGHUP"];
+
+/**
+ * A function that stops the server: it sends `signal` once, then SIGKILL if
+ * the server is still running `timeoutMs` later. Calls after the first, or
+ * after the server has exited, do nothing.
+ *
+ * @param {import("events").EventEmitter & { kill: (signal: string) => boolean }} child
+ * @param {object} [options]
+ * @param {number} [options.timeoutMs]
+ * @param {(fn: () => void, ms: number) => unknown} [options.setTimer]
+ * @param {(timer: unknown) => void} [options.clearTimer]
+ * @returns {(signal: string) => void}
+ */
+function childStopper(child, { timeoutMs = DRAIN_TIMEOUT_MS, setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
+  let exited = false;
+  let stopping = false;
+  let timer;
+  const kill = (signal) => {
+    try {
+      child.kill(signal);
+    } catch {
+      // The server is already gone; there is nothing left to stop.
+    }
+  };
+  child.once("exit", () => {
+    exited = true;
+    clearTimer(timer);
+  });
+  return (signal) => {
+    if (exited || stopping) return;
+    stopping = true;
+    kill(signal);
+    timer = setTimer(() => {
+      if (!exited) kill("SIGKILL");
+    }, timeoutMs);
+  };
+}
+
+/**
+ * Pass each termination signal `target` (the proxy's process) receives on to
+ * the server through `stop`. Listening also keeps Node from exiting at once,
+ * so the proxy leaves through exitAfterChild once the server has.
+ *
+ * @param {{ on: (signal: string, listener: () => void) => unknown }} target
+ * @param {(signal: string) => void} stop from {@link childStopper}
+ * @param {readonly string[]} [signals]
+ */
+function forwardSignals(target, stop, signals = FORWARDED_SIGNALS) {
+  for (const signal of signals) {
+    try {
+      target.on(signal, () => stop(signal));
+    } catch {
+      // This platform cannot listen for the signal (Windows has no SIGTERM handler); nothing to forward.
+    }
+  }
+}
+
+/**
+ * Treat a write error on `output` (EPIPE: the AI tool hung up) as the end of
+ * the session instead of letting it crash the proxy. The first error ends the
+ * server's input, as if the AI tool had closed it, and stops the server if it
+ * is still running `timeoutMs` later. Returns whether the AI tool has gone, so
+ * the caller stops writing to it.
+ *
+ * @param {import("events").EventEmitter} output the proxy's stdout
+ * @param {object} options
+ * @param {{ stdin: { end: () => void } | null }} options.child
+ * @param {(signal: string) => void} options.stop from {@link childStopper}
+ * @param {number} [options.timeoutMs]
+ * @param {(fn: () => void, ms: number) => unknown} [options.setTimer]
+ * @returns {() => boolean}
+ */
+function onClientHangup(output, { child, stop, timeoutMs = DRAIN_TIMEOUT_MS, setTimer = setTimeout }) {
+  let gone = false;
+  output.on("error", () => {
+    if (gone) return;
+    gone = true;
+    try {
+      child.stdin?.end();
+    } catch {
+      // The server's input is already closed.
+    }
+    setTimer(() => stop("SIGTERM"), timeoutMs);
+  });
+  return () => gone;
+}
+
+/**
+ * A function that copies the AI tool's input to the server's stdin. The
+ * server can exit, or close its input, while the AI tool is still sending; the
+ * next write then fails with EPIPE (or ERR_STREAM_DESTROYED), and an unhandled
+ * error there used to crash the proxy with exit code 1 instead of the server's
+ * code. That is the end of the session, not a fault: the rest of the input is
+ * dropped, and the proxy leaves through exitAfterChild with the server's code.
+ *
+ * @param {import("stream").Writable} input the server's stdin
+ * @returns {(chunk: Buffer | string) => void}
+ */
+function serverInputWriter(input) {
+  input.on("error", () => {
+    // The server stopped reading (it exited or closed its input); exitAfterChild reports how it ended.
+  });
+  return (chunk) => {
+    if (input.destroyed || input.writableEnded) return;
+    input.write(chunk);
+  };
+}
+
+module.exports = { exitAfterChild, exitCodeFor, childStopper, forwardSignals, onClientHangup, serverInputWriter, DRAIN_TIMEOUT_MS, FORWARDED_SIGNALS };

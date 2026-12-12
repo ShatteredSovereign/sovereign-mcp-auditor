@@ -16,6 +16,8 @@
  *    and editor tab) after it, handing over to the runner each time; the
  *    runner inspects the rendered webviews over the Chrome DevTools Protocol.
  * 5. Run Disable Monitoring and check both configs are restored byte for byte.
+ * 6. With no server in scope, Enable Monitoring goes passive; a config added
+ *    afterwards is picked up by the next Enable Monitoring.
  */
 "use strict";
 
@@ -213,6 +215,25 @@ async function run() {
 
   await step("Disable Monitoring leaves no settings file in the workspace", async () => {
     assert.ok(!fs.existsSync(workspaceSettings), `${workspaceSettings} was created`);
+  });
+
+  // Found by the 0.1.6 play test: with nothing in scope, Enable Monitoring went "passive" and then
+  // ignored every later Enable, so a config added afterwards was never monitored.
+  await step("Enable Monitoring with no server in scope waits, then picks up a config added afterwards", async () => {
+    const away = [mcpJson, vscodeMcpJson];
+    for (const file of away) fs.renameSync(file, file + ".away");
+    try {
+      await vscode.commands.executeCommand("sovereign-mcp-auditor.enableMonitoring");
+      assert.equal(fs.readFileSync(userMcp, "utf8"), userMcpText);
+      fs.renameSync(mcpJson + ".away", mcpJson);
+      await vscode.commands.executeCommand("sovereign-mcp-auditor.enableMonitoring");
+      const entry = JSON.parse(fs.readFileSync(mcpJson, "utf8")).mcpServers["e2e-mock"];
+      assert.ok(entry.args[0].endsWith(path.join("src", "mcpProxy.js")), "Enable Monitoring did nothing after passive mode");
+      await vscode.commands.executeCommand("sovereign-mcp-auditor.disableMonitoring");
+      assert.equal(fs.readFileSync(mcpJson, "utf8"), originalText);
+    } finally {
+      for (const file of away) if (fs.existsSync(file + ".away")) fs.renameSync(file + ".away", file);
+    }
   });
 }
 

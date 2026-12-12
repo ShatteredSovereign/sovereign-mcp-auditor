@@ -51,6 +51,14 @@ let auditorPanel: AuditorPanel | null = null;
 /** The inspector opened in an editor tab by the openPanel command, if any. */
 let editorPanel: vscode.WebviewPanel | undefined;
 let isMonitoring = false;
+/**
+ * Monitoring is on but no MCP config was in scope, so nothing was rewritten.
+ * Enable Monitoring must still work from here (it picks up configs added
+ * since), and a config that appears is offered for monitoring.
+ */
+let isPassive = false;
+/** Watches for a new MCP config while passive; created once per window. */
+let configWatcher: vscode.FileSystemWatcher | undefined;
 let activeConfigs: McpConfig[] = [];
 /** Latest static analysis result per server, replayed to inspectors that open later. */
 const staticResults = new Map<string, StaticAnalysisResult>();
@@ -357,9 +365,12 @@ function summarizeRestore(outcomes: readonly RestoreOutcome[]): string {
 /** Watch for an MCP config being created, and offer to enable monitoring when one appears. */
 function startOutputChannelWatching(context: vscode.ExtensionContext): void {
   // Offer to enable monitoring when a Cursor MCP config appears
+  if (configWatcher) return;
   const mcpWatcher = vscode.workspace.createFileSystemWatcher("**/{.cursor,.vscode}/mcp.json");
+  configWatcher = mcpWatcher;
   mcpWatcher.onDidCreate(() => {
-    if (!isMonitoring) {
+    // Only while passive: the window is "monitoring" but has nothing rewritten yet.
+    if (isPassive) {
       vscode.window.showInformationMessage(
         "Sovereign MCP Auditor: Detected new MCP config! Enable monitoring to start auditing.",
         "Enable Monitoring"
@@ -377,7 +388,8 @@ function startOutputChannelWatching(context: vscode.ExtensionContext): void {
 }
 
 async function enableMonitoring(context: vscode.ExtensionContext): Promise<void> {
-  if (isMonitoring) return;
+  // Passive mode has rewritten nothing, so enabling again must look for configs added since.
+  if (isMonitoring && !isPassive) return;
 
   const auditorSettings = vscode.workspace.getConfiguration("sovereign-mcp-auditor");
   const selection = selectConfigs(readAllMcpConfigs(), scopeSettingFrom(auditorSettings.get("configScope")));
@@ -387,6 +399,7 @@ async function enableMonitoring(context: vscode.ExtensionContext): Promise<void>
   if (configs.length === 0) {
     // No MCP servers in scope: enter passive monitoring mode instead of erroring
     isMonitoring = true;
+    isPassive = true;
     updateStatusBar();
     publishMonitoringState();
     startOutputChannelWatching(context);
@@ -456,6 +469,7 @@ async function enableMonitoring(context: vscode.ExtensionContext): Promise<void>
   }
 
   isMonitoring = true;
+  isPassive = false;
   activeConfigs = configs.filter((_, i) => results[i].success);
   await context.workspaceState.update(STATE_MONITORING, true);
 
@@ -538,6 +552,7 @@ async function disableMonitoring(): Promise<void> {
   const outcomes = restoreThisSession();
 
   isMonitoring = false;
+  isPassive = false;
   activeConfigs = [];
   await workspaceState?.update(STATE_MONITORING, false);
 

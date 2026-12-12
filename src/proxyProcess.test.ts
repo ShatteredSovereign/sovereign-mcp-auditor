@@ -1,7 +1,9 @@
 /**
  * Runs the real proxy script against a real child process and a local socket,
  * so the egress fix (the proxy reporting the server's pid) and byte-exact
- * forwarding are tested end to end rather than against a mock.
+ * forwarding are tested end to end rather than against a mock. Teardown waits
+ * for every proxy and socket to close, and a connection error is tolerated only
+ * while it does (see expectResetOnlyWhileClosing).
  */
 import { spawn, type ChildProcess } from "child_process";
 import * as net from "net";
@@ -9,24 +11,140 @@ import * as os from "os";
 import * as fs from "fs";
 import * as path from "path";
 import type { Readable } from "stream";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished } from "vitest";
 import { parseProxyMessage, type ProxyMessage } from "./proxyMessages";
 import { ipcPathFor } from "./ipcPath";
 import { readUntil } from "./testSupport";
 
 const PROXY = path.resolve(__dirname, "mcpProxy.js");
 const POISONED_SERVER = path.resolve(__dirname, "..", "test", "fixtures", "poisoned-server.js");
-const cleanup: Array<() => void> = [];
-afterEach(() => {
-  while (cleanup.length > 0) cleanup.pop()?.();
+const cleanup: Array<() => void | Promise<void>> = [];
+/** True while afterEach tears a test down: one time a reset from a proxy that is gone is expected. */
+let closing = false;
+/** Proxies started by the current test, so a reset can be tied to a proxy that has exited. */
+let proxies: ChildProcess[] = [];
+/** Log-socket servers of the current test, so teardown can wait for their connections to close. */
+let logServers: net.Server[] = [];
+/** Socket errors that were not an expected reset, reported by afterEach so they fail the test deterministically. */
+let unexpected: NodeJS.ErrnoException[] = [];
+/**
+ * Resets seen while the test ran and no proxy exit had been observed yet.
+ * Windows can report the reset before the proxy's exit event, so they are
+ * judged in afterEach, before teardown kills anything.
+ */
+let pendingResets: NodeJS.ErrnoException[] = [];
+/** Whether every proxy of the current test had exited on its own before teardown began. */
+let endedOnOwn = false;
+/** True once afterEach has finished, until the next test starts a proxy: a late reset then belongs to the test that ended. */
+let tornDown = false;
+const proxyGone = (proxy: ChildProcess): boolean => proxy.exitCode !== null || proxy.signalCode !== null;
+afterEach(async () => {
+  // Judge resets seen during the test now, while "still running" can be told
+  // apart from "exited on its own": once teardown kills the proxies, it cannot.
+  endedOnOwn = proxies.length > 0 && proxies.every(proxyGone);
+  if (!endedOnOwn) unexpected.push(...pendingResets);
+  pendingResets = [];
+  closing = true;
+  try {
+    while (cleanup.length > 0) await cleanup.pop()?.();
+    // A reset can be reported just after the proxy's exit; wait for every
+    // accepted connection to close before the errors are judged.
+    await Promise.all(logServers.map((server) => serverClosed(server)));
+  } finally {
+    closing = false;
+    proxies = [];
+    logServers = [];
+    endedOnOwn = false;
+    tornDown = true;
+  }
+  const errors = unexpected;
+  unexpected = [];
+  if (errors.length > 0) {
+    throw new Error("unexpected log-socket error: " + errors.map((err) => err.code ?? err.message).join(", "));
+  }
 });
+
+/**
+ * A proxy that goes away aborts its log connection, which the listener sees as
+ * ECONNRESET (on Windows errno -4077, syscall read) or EPIPE. That happens when
+ * teardown kills the proxy, but also when the proxy exits on its own during the
+ * test (the launcher-shim test runs npm --version, which exits), and on Windows
+ * the reset can be reported after the test body has finished. So a reset is
+ * expected while teardown is closing, after teardown has finished, or once
+ * every proxy the test started has exited. Windows can report the reset before
+ * the proxy's exit event, so a reset seen while a proxy looks alive is held
+ * and judged at the start of teardown: expected if every proxy has exited by
+ * then, a failure if one is still running. Any other error, and a reset while a proxy is still running, is
+ * recorded and fails the test in afterEach instead of being silenced.
+ */
+function expectResetOnlyWhileClosing(socket: net.Socket): void {
+  socket.on("error", (err: NodeJS.ErrnoException) => {
+    const reset = err.code === "ECONNRESET" || err.code === "EPIPE";
+    const proxiesEnded = proxies.length > 0 && proxies.every(proxyGone);
+    if (reset && (closing || tornDown || proxiesEnded || endedOnOwn)) return;
+    if (reset && proxies.length > 0) {
+      pendingResets.push(err);
+      return;
+    }
+    unexpected.push(err);
+  });
+}
+
+const serverSockets = new WeakMap<net.Server, Set<net.Socket>>();
+
+/** Resolves once every connection the server accepted has closed. */
+async function serverClosed(server: net.Server): Promise<void> {
+  await Promise.all([...(serverSockets.get(server) ?? [])].map(untilClosed));
+}
+
+/** Resolves once `socket` has closed; a socket that is already closed resolves now. */
+function untilClosed(socket: net.Socket): Promise<void> {
+  if (socket.closed) return Promise.resolve();
+  return new Promise((resolve) => socket.once("close", () => resolve()));
+}
+
+/**
+ * Close `server` at teardown: destroy its connections and wait for each to
+ * close, then wait for the server itself, so no socket outlives the test and
+ * reports an error after `closing` is reset.
+ */
+function trackServer(server: net.Server): void {
+  const sockets = new Set<net.Socket>();
+  server.on("connection", (socket: net.Socket) => {
+    sockets.add(socket);
+    socket.once("close", () => sockets.delete(socket));
+  });
+  serverSockets.set(server, sockets);
+  logServers.push(server);
+  cleanup.push(async () => {
+    await Promise.all([...sockets].map((socket) => {
+      const closed = untilClosed(socket);
+      socket.destroy();
+      return closed;
+    }));
+    if (!server.listening) return;
+    await new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())));
+  });
+}
+
+/** Stop `proxy` at teardown and wait until it has exited and its pipes have closed. */
+function trackProxy(proxy: ChildProcess): void {
+  tornDown = false;
+  proxies.push(proxy);
+  cleanup.push(async () => {
+    if (proxy.exitCode === null && proxy.signalCode === null) {
+      const closed = new Promise<void>((resolve) => proxy.once("close", () => resolve()));
+      proxy.kill();
+      await closed;
+    }
+  });
+}
 
 /** Listen on `ipcPath` (a Unix socket or a Windows named pipe) and resolve with the first message of `type`. */
 function listenOnPath(ipcPath: string, type: ProxyMessage["type"]): Promise<ProxyMessage> {
   return new Promise((resolveMessage, reject) => {
     const server = net.createServer((socket) => {
-      // Killing the proxy resets the connection (ECONNRESET on Windows); that is expected here.
-      socket.on("error", () => undefined);
+      expectResetOnlyWhileClosing(socket);
       let buffer = "";
       socket.on("data", (chunk) => {
         buffer += chunk.toString();
@@ -38,7 +156,7 @@ function listenOnPath(ipcPath: string, type: ProxyMessage["type"]): Promise<Prox
       });
     });
     server.on("error", reject);
-    cleanup.push(() => server.close());
+    trackServer(server);
     server.listen(ipcPath);
   });
 }
@@ -54,8 +172,7 @@ function collectMessages(done: (messages: readonly ProxyMessage[]) => boolean): 
     let resolveMessages: (m: ProxyMessage[]) => void = () => undefined;
     const messages = new Promise<ProxyMessage[]>((r) => { resolveMessages = r; });
     const server = net.createServer((socket) => {
-      // Killing the proxy resets the connection (ECONNRESET on Windows); that is expected here.
-      socket.on("error", () => undefined);
+      expectResetOnlyWhileClosing(socket);
       let buffer = "";
       socket.on("data", (chunk) => {
         buffer += chunk.toString();
@@ -67,7 +184,7 @@ function collectMessages(done: (messages: readonly ProxyMessage[]) => boolean): 
         if (done(received)) resolveMessages([...received]);
       });
     });
-    cleanup.push(() => server.close());
+    trackServer(server);
     server.listen(0, "127.0.0.1", () => {
       resolveListener({ port: (server.address() as net.AddressInfo).port, messages });
     });
@@ -89,7 +206,7 @@ describe("mcpProxy.js", () => {
       [PROXY, "--server", "sleeper", "--target", "node", "--args", JSON.stringify(["-e", "setInterval(() => {}, 1000)"]), "--ipc", `tcp://127.0.0.1:${port}`],
       { stdio: ["pipe", "pipe", "pipe"] }
     );
-    cleanup.push(() => proxy.kill());
+    trackProxy(proxy);
 
     const started = await message;
 
@@ -110,7 +227,7 @@ describe("mcpProxy.js", () => {
       [PROXY, "--server", "piped", "--ipc", ipcPath, "--", "node", "-e", "setInterval(() => {}, 1000)"],
       { stdio: ["pipe", "pipe", "pipe"] }
     );
-    cleanup.push(() => proxy.kill());
+    trackProxy(proxy);
 
     const started = await message;
 
@@ -128,7 +245,7 @@ describe("mcpProxy.js", () => {
       [PROXY, "--server", "shim", "--ipc", `tcp://127.0.0.1:${port}`, "--", "npm", "--version"],
       { stdio: ["pipe", "pipe", "pipe"] }
     );
-    cleanup.push(() => proxy.kill());
+    trackProxy(proxy);
     let out = "";
     let err = "";
     proxy.stdout.on("data", (chunk: Buffer) => { out += chunk.toString(); });
@@ -141,6 +258,44 @@ describe("mcpProxy.js", () => {
     expect(out.trim()).toMatch(/^\d+\.\d+\.\d+/);
   }, 60_000);
 
+  it("accepts a log-socket reset once the proxy has exited on its own, even when it is reported late", async () => {
+    // On Windows a reset can be reported after the test body, and after
+    // teardown, has finished. Both moments are reproduced here by hand.
+    const sockets: net.Socket[] = [];
+    const server = net.createServer((socket) => { expectResetOnlyWhileClosing(socket); sockets.push(socket); });
+    trackServer(server);
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+    const port = (server.address() as net.AddressInfo).port;
+    const late = net.connect(port, "127.0.0.1");
+    await new Promise((r) => late.once("connect", r));
+    const proxy = spawn("node", [PROXY, "--server", "short", "--ipc", "tcp://127.0.0.1:" + String(port), "--", "node", "-e", ""], { stdio: ["pipe", "pipe", "pipe"] });
+    trackProxy(proxy);
+    await new Promise((r) => proxy.once("exit", r));
+    while (sockets.length < 2) await new Promise((r) => setTimeout(r, 10));
+    late.resetAndDestroy();
+    await new Promise((r) => setTimeout(r, 200));
+    // Windows can report the proxy's own reset before its exit event, so a
+    // reset may be held as pending here; afterEach judges it and fails the
+    // test if it was not expected. Only an outright unexpected error fails now.
+    expect(unexpected).toEqual([]);
+
+    // The same reset, delivered after this test's teardown has finished. Queued
+    // as a macrotask from inside teardown, it runs once afterEach has returned.
+    const afterTeardown = sockets[1] as net.Socket;
+    const delivered = new Promise<void>((resolve) => {
+      cleanup.push(() => {
+        setTimeout(() => {
+          afterTeardown.emit("error", Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" }));
+          resolve();
+        }, 0);
+      });
+    });
+    onTestFinished(async () => {
+      await delivered;
+      expect(unexpected).toEqual([]);
+    });
+  }, 15_000);
+
   /** Run `serverSource` behind the proxy, send `input`, and collect stdout until `done` says stop. */
   function throughProxy(serverSource: string, input: Buffer, port: number, done: (out: Buffer) => boolean): Promise<Buffer> {
     return new Promise((resolve, reject) => {
@@ -149,7 +304,7 @@ describe("mcpProxy.js", () => {
         [PROXY, "--server", "bytes", "--ipc", `tcp://127.0.0.1:${port}`, "--", "node", "-e", serverSource],
         { stdio: ["pipe", "pipe", "pipe"] }
       );
-      cleanup.push(() => proxy.kill());
+      trackProxy(proxy);
       let out = Buffer.alloc(0);
       proxy.stdout.on("data", (chunk: Buffer) => {
         out = Buffer.concat([out, chunk]);
@@ -210,7 +365,7 @@ describe("mcpProxy.js", () => {
     const messages: ProxyMessage[] = [];
     const port = await new Promise<number>((resolvePort) => {
       const server = net.createServer((socket) => {
-        socket.on("error", () => undefined);
+        expectResetOnlyWhileClosing(socket);
         let buffer = "";
         socket.on("data", (chunk) => {
           buffer += chunk.toString();
@@ -221,7 +376,7 @@ describe("mcpProxy.js", () => {
           buffer = buffer.slice(buffer.lastIndexOf("\n") + 1);
         });
       });
-      cleanup.push(() => server.close());
+      trackServer(server);
       server.listen(0, "127.0.0.1", () => resolvePort((server.address() as net.AddressInfo).port));
     });
     const log = path.join(os.tmpdir(), `auditor-poisoned-${process.pid}-${Date.now()}.json`);
@@ -230,7 +385,7 @@ describe("mcpProxy.js", () => {
       stdio: ["pipe", "pipe", "pipe"],
       env: { ...process.env, POISONED_SERVER_LOG: log },
     });
-    cleanup.push(() => proxy.kill());
+    trackProxy(proxy);
     let out = "";
     proxy.stdout.on("data", (chunk: Buffer) => { out += chunk.toString(); });
     proxy.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) + "\n");
@@ -285,7 +440,7 @@ describe("mcpProxy.js", () => {
         process.stdout.write(r.id === 1 ? '{"jsonrpc":"2.0","id":1,"result":{"deep":' + deep + '}}\\n' : JSON.stringify({ jsonrpc: "2.0", id: r.id, result: { ok: true } }) + "\\n");
       });`;
     const proxy = spawn("node", [PROXY, "--server", "deep", "--ipc", `tcp://127.0.0.1:${port}`, "--", "node", "-e", serverSource], { stdio: ["pipe", "pipe", "pipe"] });
-    cleanup.push(() => proxy.kill());
+    trackProxy(proxy);
     // The log socket and stdout are separate channels, so the log can finish
     // first (it did on macOS). Wait for both, each on its own event.
     const expected = `{"jsonrpc":"2.0","id":1,"result":{"deep":${deep}}}\n{"jsonrpc":"2.0","id":2,"result":{"ok":true}}\n`;
@@ -316,7 +471,7 @@ describe("mcpProxy.js", () => {
 
     function startProxy(port?: number): { proxy: ChildProcess; stdout: NodeJS.ReadableStream & Readable; exited: Promise<number | null> } {
       const proxy = spawn("node", [PROXY, "--server", "last", "--", "node", "-e", serverSource(port)], { stdio: ["pipe", "pipe", "ignore"] });
-      cleanup.push(() => proxy.kill());
+      trackProxy(proxy);
       const exited = new Promise<number | null>((resolve) => proxy.on("exit", resolve));
       return { proxy, stdout: proxy.stdout as Readable, exited };
     }
@@ -327,10 +482,10 @@ describe("mcpProxy.js", () => {
         let resolveGone: () => void = () => undefined;
         const gone = new Promise<void>((r) => { resolveGone = r; });
         const server = net.createServer((socket) => {
-          socket.on("error", () => undefined);
+          expectResetOnlyWhileClosing(socket);
           socket.on("close", () => resolveGone());
         });
-        cleanup.push(() => server.close());
+        trackServer(server);
         server.listen(0, "127.0.0.1", () => resolveWatch({ port: (server.address() as net.AddressInfo).port, gone }));
       });
     }
@@ -351,7 +506,7 @@ describe("mcpProxy.js", () => {
       const grandchild = `require("child_process").spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { stdio: ["ignore", "inherit", "ignore"] })`;
       const source = `const g = ${grandchild}; g.unref(); process.stdout.write(String(g.pid) + "\\n", () => process.exit(5));`;
       const proxy = spawn("node", [PROXY, "--server", "held", "--", "node", "-e", source], { stdio: ["pipe", "pipe", "ignore"] });
-      cleanup.push(() => proxy.kill());
+      trackProxy(proxy);
       const exited = new Promise<number | null>((resolve) => proxy.on("exit", resolve));
       const pid = Number((await readUntil(proxy.stdout, (text) => text.includes("\n"))).trim());
       cleanup.push(() => { try { process.kill(pid); } catch { /* already gone */ } });
@@ -375,6 +530,62 @@ describe("mcpProxy.js", () => {
       expect(out.length).toBe(EXPECTED_LENGTH);
       expect(out.endsWith(LAST)).toBe(true);
       expect(await exited).toBe(3);
+    }, 20_000);
+  });
+
+  describe("when the server exits while the AI tool is still sending", () => {
+    it("exits with the server's code instead of crashing on EPIPE", async () => {
+      // The server exits 3 on its first input; the AI tool keeps sending 1 MB messages.
+      const proxy = spawn("node", [PROXY, "--server", "quitter", "--", "node", "-e", "process.stdin.once('data', () => process.exit(3))"], { stdio: ["pipe", "pipe", "pipe"] });
+      cleanup.push(() => { proxy.kill(); });
+      let err = "";
+      proxy.stderr.on("data", (chunk: Buffer) => { err += chunk.toString(); });
+      proxy.stdin.on("error", () => undefined); // the proxy itself closes once it has exited
+      proxy.stdout.resume();
+      const exited = new Promise<number | null>((resolve) => proxy.on("exit", resolve));
+      const message = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "x", params: { pad: "z".repeat(1 << 20) } }) + "\n";
+      const timer = setInterval(() => { if (!proxy.stdin.destroyed) proxy.stdin.write(message); }, 5);
+      cleanup.push(() => clearInterval(timer));
+
+      expect(await exited).toBe(3);
+      expect(err).not.toMatch(/EPIPE|Unhandled/);
+    }, 20_000);
+  });
+
+  describe("when the AI tool goes first", () => {
+    it("exits with the server's code when the AI tool hangs up, instead of crashing on EPIPE", async () => {
+      // The server writes until its input ends, then exits 0. The AI tool closes
+      // its end of the proxy's stdout while the server is still writing.
+      const source = `process.stdin.on("end", () => process.exit(0)); process.stdin.resume(); setInterval(() => process.stdout.write("x".repeat(65536)), 5);`;
+      const proxy = spawn("node", [PROXY, "--server", "hangup", "--", "node", "-e", source], { stdio: ["pipe", "pipe", "pipe"] });
+      cleanup.push(() => { proxy.kill(); });
+      let err = "";
+      proxy.stderr.on("data", (chunk: Buffer) => { err += chunk.toString(); });
+      proxy.stdin.on("error", () => undefined); // the proxy may be gone before the test's own writes finish
+      const exited = new Promise<number | null>((resolve) => proxy.on("exit", resolve));
+      await readUntil(proxy.stdout, (text) => text.length > 0);
+      proxy.stdout.destroy();
+
+      expect(await exited).toBe(0);
+      expect(err).not.toMatch(/EPIPE|Unhandled/);
+    }, 20_000);
+
+    // Windows has no signals to pass on: proxy.kill() there ends the proxy at once.
+    it.skipIf(process.platform === "win32")("passes SIGTERM on to the server, so stopping the proxy does not leave it running", async () => {
+      // A server that ignores the end of its input and would otherwise run forever.
+      const { port, message } = await startListener("proxy-started");
+      const proxy = spawn("node", [PROXY, "--server", "orphan", "--ipc", `tcp://127.0.0.1:${port}`, "--", "node", "-e", "process.stdin.on('data', () => {}); setInterval(() => {}, 1000)"], { stdio: ["pipe", "pipe", "pipe"] });
+      cleanup.push(() => { proxy.kill(); });
+      const exited = new Promise<number | null>((resolve) => proxy.on("exit", resolve));
+      const started = await message;
+      const pid = started.type === "proxy-started" ? started.childPid : undefined;
+      expect(pid).toBeGreaterThan(0);
+      cleanup.push(() => { try { process.kill(pid as number, "SIGKILL"); } catch { /* already gone */ } });
+
+      proxy.kill("SIGTERM");
+
+      expect(await exited).toBe(128 + os.constants.signals.SIGTERM);
+      expect(() => process.kill(pid as number, 0)).toThrow(); // the server has gone too
     }, 20_000);
   });
 });
