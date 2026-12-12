@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Changed
+- Tests: the proxy process tests no longer silence every error on the log socket. A connection reset from a killed proxy (ECONNRESET, errno -4077 on Windows, or EPIPE) is tolerated only while teardown is closing, any other error fails the run, and teardown now waits for every proxy, socket and listener to close. This is the stricter handling The Infinite OS's copy of the auditor already used. No change to the extension.
+
 ## 0.1.6 (2026-12-06)
 
 This release stops the auditor's proxy from cutting off a server's last output, and reports a server killed by a signal as 128 + the signal number instead of 0. Development tooling also moves to ESLint 10, vitest 5 and vite 8, which raises the Node version needed to build from a clone to 22.13. The extension itself still runs on VS Code's own Node.
