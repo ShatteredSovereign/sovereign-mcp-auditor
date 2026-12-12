@@ -26,6 +26,7 @@ const proxyExit = createRequire(__filename)("./proxyExit.js") as {
     options?: { timeoutMs?: number; setTimer?: (fn: () => void, ms: number) => unknown; clearTimer?: (timer: unknown) => void }
   ) => (signal: string) => void;
   forwardSignals: (target: { on: (signal: string, listener: () => void) => unknown }, stop: (signal: string) => void, signals?: readonly string[]) => void;
+  serverInputWriter: (input: Writable) => (chunk: Buffer | string) => void;
   onClientHangup: (
     output: EventEmitter,
     options: { child: { stdin: { end: () => void } | null }; stop: (signal: string) => void; timeoutMs?: number; setTimer?: (fn: () => void, ms: number) => unknown }
@@ -280,5 +281,47 @@ describe("onClientHangup", () => {
     expect(() => output.emit("error", new Error("EPIPE"))).not.toThrow();
     timer.fire();
     expect(stops).toEqual(["SIGTERM"]);
+  });
+});
+
+describe("serverInputWriter", () => {
+  /** A server stdin whose writes fail with EPIPE, as a pipe does once the server has gone. */
+  function closedPipe(): { input: Writable; written: string[] } {
+    const written: string[] = [];
+    const input = new Writable({
+      write(chunk: Buffer, _encoding, callback) {
+        written.push(chunk.toString());
+        callback(Object.assign(new Error("write EPIPE"), { code: "EPIPE" }));
+      },
+    });
+    return { input, written };
+  }
+
+  it("passes input through while the server reads it", () => {
+    const written: string[] = [];
+    const input = new Writable({ write(chunk: Buffer, _encoding, callback) { written.push(chunk.toString()); callback(); } });
+    const write = proxyExit.serverInputWriter(input);
+    write("a");
+    write(Buffer.from("b"));
+    expect(written).toEqual(["a", "b"]);
+  });
+
+  it("drops input instead of throwing once the server's input has failed with EPIPE", async () => {
+    const { input, written } = closedPipe();
+    const write = proxyExit.serverInputWriter(input);
+    write("first");
+    await new Promise((resolve) => setImmediate(resolve)); // the EPIPE error is emitted asynchronously
+    expect(input.destroyed).toBe(true);
+    expect(() => write("second")).not.toThrow();
+    expect(written).toEqual(["first"]);
+  });
+
+  it("drops input after the server's input was ended", () => {
+    const written: string[] = [];
+    const input = new Writable({ write(chunk: Buffer, _encoding, callback) { written.push(chunk.toString()); callback(); } });
+    const write = proxyExit.serverInputWriter(input);
+    input.end();
+    expect(() => write("late")).not.toThrow();
+    expect(written).toEqual([]);
   });
 });

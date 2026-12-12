@@ -22,6 +22,10 @@
  * on (forwardSignals), and a hang-up ends the server's input and, if it keeps
  * running, stops it (onClientHangup). The proxy then exits through
  * exitAfterChild with the server's code, as for any other server exit.
+ *
+ * The server can also go first while the AI tool is still sending: writes to
+ * its closed input are dropped instead of crashing the proxy
+ * (serverInputWriter).
  */
 
 "use strict";
@@ -193,4 +197,25 @@ function onClientHangup(output, { child, stop, timeoutMs = DRAIN_TIMEOUT_MS, set
   return () => gone;
 }
 
-module.exports = { exitAfterChild, exitCodeFor, childStopper, forwardSignals, onClientHangup, DRAIN_TIMEOUT_MS, FORWARDED_SIGNALS };
+/**
+ * A function that copies the AI tool's input to the server's stdin. The
+ * server can exit, or close its input, while the AI tool is still sending; the
+ * next write then fails with EPIPE (or ERR_STREAM_DESTROYED), and an unhandled
+ * error there used to crash the proxy with exit code 1 instead of the server's
+ * code. That is the end of the session, not a fault: the rest of the input is
+ * dropped, and the proxy leaves through exitAfterChild with the server's code.
+ *
+ * @param {import("stream").Writable} input the server's stdin
+ * @returns {(chunk: Buffer | string) => void}
+ */
+function serverInputWriter(input) {
+  input.on("error", () => {
+    // The server stopped reading (it exited or closed its input); exitAfterChild reports how it ended.
+  });
+  return (chunk) => {
+    if (input.destroyed || input.writableEnded) return;
+    input.write(chunk);
+  };
+}
+
+module.exports = { exitAfterChild, exitCodeFor, childStopper, forwardSignals, onClientHangup, serverInputWriter, DRAIN_TIMEOUT_MS, FORWARDED_SIGNALS };

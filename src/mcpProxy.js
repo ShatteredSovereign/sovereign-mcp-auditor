@@ -25,7 +25,7 @@ const { resolveSpawn } = require("./proxySpawn");
 const { parseProxyArgs } = require("./proxyArgs");
 const { JsonRpcObserver } = require("./jsonRpcFraming");
 const { createRpcRouter } = require("./rpcRouter");
-const { exitAfterChild, childStopper, forwardSignals, onClientHangup } = require("./proxyExit");
+const { exitAfterChild, childStopper, forwardSignals, onClientHangup, serverInputWriter } = require("./proxyExit");
 
 // ── Parse args ───────────────────────────────────────────────────────────────
 
@@ -208,8 +208,11 @@ function observerFor(from) {
 const observeClient = observerFor("client");
 const observeServer = observerFor("server");
 
+// A server that exits while the AI tool is still sending must not crash the proxy (proxyExit.js).
+const writeToServer = serverInputWriter(child.stdin);
+
 process.stdin.on("data", (chunk) => {
-  child.stdin.write(chunk);
+  writeToServer(chunk);
   observeClient(chunk);
 });
 

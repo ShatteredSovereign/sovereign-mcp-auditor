@@ -533,6 +533,25 @@ describe("mcpProxy.js", () => {
     }, 20_000);
   });
 
+  describe("when the server exits while the AI tool is still sending", () => {
+    it("exits with the server's code instead of crashing on EPIPE", async () => {
+      // The server exits 3 on its first input; the AI tool keeps sending 1 MB messages.
+      const proxy = spawn("node", [PROXY, "--server", "quitter", "--", "node", "-e", "process.stdin.once('data', () => process.exit(3))"], { stdio: ["pipe", "pipe", "pipe"] });
+      cleanup.push(() => { proxy.kill(); });
+      let err = "";
+      proxy.stderr.on("data", (chunk: Buffer) => { err += chunk.toString(); });
+      proxy.stdin.on("error", () => undefined); // the proxy itself closes once it has exited
+      proxy.stdout.resume();
+      const exited = new Promise<number | null>((resolve) => proxy.on("exit", resolve));
+      const message = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "x", params: { pad: "z".repeat(1 << 20) } }) + "\n";
+      const timer = setInterval(() => { if (!proxy.stdin.destroyed) proxy.stdin.write(message); }, 5);
+      cleanup.push(() => clearInterval(timer));
+
+      expect(await exited).toBe(3);
+      expect(err).not.toMatch(/EPIPE|Unhandled/);
+    }, 20_000);
+  });
+
   describe("when the AI tool goes first", () => {
     it("exits with the server's code when the AI tool hangs up, instead of crashing on EPIPE", async () => {
       // The server writes until its input ends, then exits 0. The AI tool closes
