@@ -274,8 +274,10 @@ describe("mcpProxy.js", () => {
     while (sockets.length < 2) await new Promise((r) => setTimeout(r, 10));
     late.resetAndDestroy();
     await new Promise((r) => setTimeout(r, 200));
+    // Windows can report the proxy's own reset before its exit event, so a
+    // reset may be held as pending here; afterEach judges it and fails the
+    // test if it was not expected. Only an outright unexpected error fails now.
     expect(unexpected).toEqual([]);
-    expect(pendingResets).toEqual([]);
 
     // The same reset, delivered after this test's teardown has finished. Queued
     // as a macrotask from inside teardown, it runs once afterEach has returned.
