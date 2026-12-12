@@ -3,7 +3,7 @@
 ## Unreleased
 
 ### Changed
-- Tests: the proxy process tests no longer silence every error on the log socket. A connection reset from a killed proxy (ECONNRESET, errno -4077 on Windows, or EPIPE) is tolerated only while teardown is closing, any other error fails the run, and teardown now waits for every proxy, socket and listener to close. This is the stricter handling The Infinite OS's copy of the auditor already used. No change to the extension.
+- Tests: the proxy process tests no longer silence every error on the log socket. A connection reset from a killed proxy (ECONNRESET, errno -4077 on Windows, or EPIPE) is tolerated while teardown is closing, after it has finished, or once the proxy has exited on its own (on Windows the reset can be reported late, which failed the Windows CI legs); any other error, and a reset while the proxy is still running, fails the test, and teardown now waits for every proxy, socket and listener to close. This is the stricter handling The Infinite OS's copy of the auditor already used. No change to the extension.
 
 ## 0.1.6 (2026-12-06)
 
