@@ -27,10 +27,23 @@ let proxies: ChildProcess[] = [];
 let logServers: net.Server[] = [];
 /** Socket errors that were not an expected reset, reported by afterEach so they fail the test deterministically. */
 let unexpected: NodeJS.ErrnoException[] = [];
+/**
+ * Resets seen while the test ran and no proxy exit had been observed yet.
+ * Windows can report the reset before the proxy's exit event, so they are
+ * judged in afterEach, before teardown kills anything.
+ */
+let pendingResets: NodeJS.ErrnoException[] = [];
+/** Whether every proxy of the current test had exited on its own before teardown began. */
+let endedOnOwn = false;
 /** True once afterEach has finished, until the next test starts a proxy: a late reset then belongs to the test that ended. */
 let tornDown = false;
 const proxyGone = (proxy: ChildProcess): boolean => proxy.exitCode !== null || proxy.signalCode !== null;
 afterEach(async () => {
+  // Judge resets seen during the test now, while "still running" can be told
+  // apart from "exited on its own": once teardown kills the proxies, it cannot.
+  endedOnOwn = proxies.length > 0 && proxies.every(proxyGone);
+  if (!endedOnOwn) unexpected.push(...pendingResets);
+  pendingResets = [];
   closing = true;
   try {
     while (cleanup.length > 0) await cleanup.pop()?.();
@@ -41,6 +54,7 @@ afterEach(async () => {
     closing = false;
     proxies = [];
     logServers = [];
+    endedOnOwn = false;
     tornDown = true;
   }
   const errors = unexpected;
@@ -57,14 +71,21 @@ afterEach(async () => {
  * test (the launcher-shim test runs npm --version, which exits), and on Windows
  * the reset can be reported after the test body has finished. So a reset is
  * expected while teardown is closing, after teardown has finished, or once
- * every proxy the test started has exited. Any other error, and a reset while a proxy is still running, is
+ * every proxy the test started has exited. Windows can report the reset before
+ * the proxy's exit event, so a reset seen while a proxy looks alive is held
+ * and judged at the start of teardown: expected if every proxy has exited by
+ * then, a failure if one is still running. Any other error, and a reset while a proxy is still running, is
  * recorded and fails the test in afterEach instead of being silenced.
  */
 function expectResetOnlyWhileClosing(socket: net.Socket): void {
   socket.on("error", (err: NodeJS.ErrnoException) => {
     const reset = err.code === "ECONNRESET" || err.code === "EPIPE";
     const proxiesEnded = proxies.length > 0 && proxies.every(proxyGone);
-    if (reset && (closing || tornDown || proxiesEnded)) return;
+    if (reset && (closing || tornDown || proxiesEnded || endedOnOwn)) return;
+    if (reset && proxies.length > 0) {
+      pendingResets.push(err);
+      return;
+    }
     unexpected.push(err);
   });
 }
@@ -254,6 +275,7 @@ describe("mcpProxy.js", () => {
     late.resetAndDestroy();
     await new Promise((r) => setTimeout(r, 200));
     expect(unexpected).toEqual([]);
+    expect(pendingResets).toEqual([]);
 
     // The same reset, delivered after this test's teardown has finished. Queued
     // as a macrotask from inside teardown, it runs once afterEach has returned.
