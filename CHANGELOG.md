@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+- The proxy crashed when the AI tool hung up. Closing the AI tool's end of the proxy's output made the next write fail with EPIPE, which nothing handled, so the proxy died with exit code 1 and an "Unhandled 'error' event" trace. It now treats that as the end of the session: it stops forwarding, ends the server's input as if the AI tool had closed it, stops the server with SIGTERM if it is still running 5 seconds later (SIGKILL 5 seconds after that), and exits with the server's code (`src/proxyExit.js`). A closed stderr no longer crashes it either.
+- Stopping the proxy left the server running. An AI tool stops a server by signalling the process it launched, which is the proxy; the proxy died and the real server carried on with nobody attached (a server that ignores the end of its input ran until killed by hand). SIGTERM, SIGINT and SIGHUP are now passed on to the server, with SIGKILL if it is still running 5 seconds later, and the proxy exits with 128 + the signal number once the server has gone. Windows has no termination signals to pass on.
+
 ### Changed
 - Tests: the proxy process tests no longer silence every error on the log socket. A connection reset from a killed proxy (ECONNRESET, errno -4077 on Windows, or EPIPE) is tolerated while teardown is closing, after it has finished, or once the proxy has exited on its own (on Windows the reset can be reported late, which failed the Windows CI legs); any other error, and a reset while the proxy is still running, fails the test, and teardown now waits for every proxy, socket and listener to close. This is the stricter handling The Infinite OS's copy of the auditor already used. No change to the extension.
 
