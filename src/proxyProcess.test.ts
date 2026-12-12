@@ -377,4 +377,41 @@ describe("mcpProxy.js", () => {
       expect(await exited).toBe(3);
     }, 20_000);
   });
+
+  describe("when the AI tool goes first", () => {
+    it("exits with the server's code when the AI tool hangs up, instead of crashing on EPIPE", async () => {
+      // The server writes until its input ends, then exits 0. The AI tool closes
+      // its end of the proxy's stdout while the server is still writing.
+      const source = `process.stdin.on("end", () => process.exit(0)); process.stdin.resume(); setInterval(() => process.stdout.write("x".repeat(65536)), 5);`;
+      const proxy = spawn("node", [PROXY, "--server", "hangup", "--", "node", "-e", source], { stdio: ["pipe", "pipe", "pipe"] });
+      cleanup.push(() => { proxy.kill(); });
+      let err = "";
+      proxy.stderr.on("data", (chunk: Buffer) => { err += chunk.toString(); });
+      proxy.stdin.on("error", () => undefined); // the proxy may be gone before the test's own writes finish
+      const exited = new Promise<number | null>((resolve) => proxy.on("exit", resolve));
+      await readUntil(proxy.stdout, (text) => text.length > 0);
+      proxy.stdout.destroy();
+
+      expect(await exited).toBe(0);
+      expect(err).not.toMatch(/EPIPE|Unhandled/);
+    }, 20_000);
+
+    // Windows has no signals to pass on: proxy.kill() there ends the proxy at once.
+    it.skipIf(process.platform === "win32")("passes SIGTERM on to the server, so stopping the proxy does not leave it running", async () => {
+      // A server that ignores the end of its input and would otherwise run forever.
+      const { port, message } = await startListener("proxy-started");
+      const proxy = spawn("node", [PROXY, "--server", "orphan", "--ipc", `tcp://127.0.0.1:${port}`, "--", "node", "-e", "process.stdin.on('data', () => {}); setInterval(() => {}, 1000)"], { stdio: ["pipe", "pipe", "pipe"] });
+      cleanup.push(() => { proxy.kill(); });
+      const exited = new Promise<number | null>((resolve) => proxy.on("exit", resolve));
+      const started = await message;
+      const pid = started.type === "proxy-started" ? started.childPid : undefined;
+      expect(pid).toBeGreaterThan(0);
+      cleanup.push(() => { try { process.kill(pid as number, "SIGKILL"); } catch { /* already gone */ } });
+
+      proxy.kill("SIGTERM");
+
+      expect(await exited).toBe(128 + os.constants.signals.SIGTERM);
+      expect(() => process.kill(pid as number, 0)).toThrow(); // the server has gone too
+    }, 20_000);
+  });
 });

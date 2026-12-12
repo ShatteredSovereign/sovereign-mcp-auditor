@@ -25,7 +25,7 @@ const { resolveSpawn } = require("./proxySpawn");
 const { parseProxyArgs } = require("./proxyArgs");
 const { JsonRpcObserver } = require("./jsonRpcFraming");
 const { createRpcRouter } = require("./rpcRouter");
-const { exitAfterChild } = require("./proxyExit");
+const { exitAfterChild, childStopper, forwardSignals, onClientHangup } = require("./proxyExit");
 
 // ── Parse args ───────────────────────────────────────────────────────────────
 
@@ -163,6 +163,16 @@ child.on("exit", (code) => {
 // Exit only once the server's last output has reached the AI tool (proxyExit.js).
 exitAfterChild(child, { outputs: [process.stdout, process.stderr], exit: (code) => process.exit(code) });
 
+// Stopping the proxy stops the server: a termination signal is passed on, and
+// an AI tool that hangs up ends the session instead of crashing the proxy with
+// EPIPE and leaving the server running (proxyExit.js).
+const stopServer = childStopper(child);
+forwardSignals(process, stopServer);
+const clientGone = onClientHangup(process.stdout, { child, stop: stopServer });
+process.stderr.on("error", () => {
+  // stderr carries diagnostics only; an AI tool that closed it must not take the session down.
+});
+
 // Forward child stderr to our stderr (keeps it visible without intercepting)
 child.stderr.on("data", (data) => {
   process.stderr.write(data);
@@ -204,7 +214,7 @@ process.stdin.on("data", (chunk) => {
 });
 
 child.stdout.on("data", (chunk) => {
-  process.stdout.write(chunk);
+  if (!clientGone()) process.stdout.write(chunk);
   observeServer(chunk);
 });
 

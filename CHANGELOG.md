@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+- The proxy crashed when the AI tool hung up. Closing the AI tool's end of the proxy's output made the next write fail with EPIPE, which nothing handled, so the proxy died with exit code 1 and an "Unhandled 'error' event" trace. It now treats that as the end of the session: it stops forwarding, ends the server's input as if the AI tool had closed it, stops the server with SIGTERM if it is still running 5 seconds later (SIGKILL 5 seconds after that), and exits with the server's code (`src/proxyExit.js`). A closed stderr no longer crashes it either.
+- Stopping the proxy left the server running. An AI tool stops a server by signalling the process it launched, which is the proxy; the proxy died and the real server carried on with nobody attached (a server that ignores the end of its input ran until killed by hand). SIGTERM, SIGINT and SIGHUP are now passed on to the server, with SIGKILL if it is still running 5 seconds later, and the proxy exits with 128 + the signal number once the server has gone. Windows has no termination signals to pass on.
+
 ## 0.1.6 (2026-12-06)
 
 This release stops the auditor's proxy from cutting off a server's last output, and reports a server killed by a signal as 128 + the signal number instead of 0. Development tooling also moves to ESLint 10, vitest 5 and vite 8, which raises the Node version needed to build from a clone to 22.13. The extension itself still runs on VS Code's own Node.

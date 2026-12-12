@@ -21,9 +21,19 @@ const proxyExit = createRequire(__filename)("./proxyExit.js") as {
     }
   ) => void;
   exitCodeFor: (code: number | null, signal: string | null, signals?: Record<string, number>) => number;
+  childStopper: (
+    child: EventEmitter & { kill: (signal: string) => boolean },
+    options?: { timeoutMs?: number; setTimer?: (fn: () => void, ms: number) => unknown; clearTimer?: (timer: unknown) => void }
+  ) => (signal: string) => void;
+  forwardSignals: (target: { on: (signal: string, listener: () => void) => unknown }, stop: (signal: string) => void, signals?: readonly string[]) => void;
+  onClientHangup: (
+    output: EventEmitter,
+    options: { child: { stdin: { end: () => void } | null }; stop: (signal: string) => void; timeoutMs?: number; setTimer?: (fn: () => void, ms: number) => unknown }
+  ) => () => boolean;
   DRAIN_TIMEOUT_MS: number;
+  FORWARDED_SIGNALS: readonly string[];
 };
-const { exitAfterChild, exitCodeFor, DRAIN_TIMEOUT_MS } = proxyExit;
+const { exitAfterChild, exitCodeFor, childStopper, forwardSignals, onClientHangup, DRAIN_TIMEOUT_MS, FORWARDED_SIGNALS } = proxyExit;
 
 /** An output whose writes complete only when the test says so, like a pipe nobody is reading. */
 function slowOutput(): { stream: Writable; release: () => void } {
@@ -173,5 +183,102 @@ describe("exitCodeFor", () => {
   it("reports failure when there is neither a code nor a known signal", () => {
     expect(exitCodeFor(null, null)).toBe(1);
     expect(exitCodeFor(null, "SIGNOPE", {})).toBe(1);
+  });
+});
+
+/** A server that records the signals it is sent. `throws` makes kill fail, as for a process that has already gone. */
+function killableChild(throws = false): EventEmitter & { kill: (signal: string) => boolean; signals: string[] } {
+  const child = new EventEmitter() as EventEmitter & { kill: (signal: string) => boolean; signals: string[] };
+  child.signals = [];
+  child.kill = (signal: string) => {
+    if (throws) throw new Error("ESRCH");
+    child.signals.push(signal);
+    return true;
+  };
+  return child;
+}
+
+describe("childStopper", () => {
+  it("sends the signal once, and SIGKILL only if the server is still running after the timeout", () => {
+    const child = killableChild();
+    const timer = manualTimer();
+    const stop = childStopper(child, { setTimer: timer.setTimer, clearTimer: timer.clearTimer });
+    stop("SIGTERM");
+    stop("SIGINT");
+    expect(child.signals).toEqual(["SIGTERM"]);
+    expect(timer.ms()).toBe(DRAIN_TIMEOUT_MS);
+    timer.fire();
+    expect(child.signals).toEqual(["SIGTERM", "SIGKILL"]);
+  });
+
+  it("does not escalate, or signal at all, once the server has exited", () => {
+    const child = killableChild();
+    const timer = manualTimer();
+    const stop = childStopper(child, { setTimer: timer.setTimer, clearTimer: timer.clearTimer });
+    stop("SIGTERM");
+    child.emit("exit", null, "SIGTERM");
+    expect(timer.cleared()).toBe(true);
+    timer.fire();
+    expect(child.signals).toEqual(["SIGTERM"]);
+
+    const exited = killableChild();
+    const later = childStopper(exited, { setTimer: timer.setTimer, clearTimer: timer.clearTimer });
+    exited.emit("exit", 0, null);
+    later("SIGTERM");
+    expect(exited.signals).toEqual([]);
+  });
+
+  it("does not throw when the server is already gone", () => {
+    const timer = manualTimer();
+    const stop = childStopper(killableChild(true), { setTimer: timer.setTimer, clearTimer: timer.clearTimer });
+    expect(() => { stop("SIGTERM"); timer.fire(); }).not.toThrow();
+  });
+});
+
+describe("forwardSignals", () => {
+  it("passes SIGTERM, SIGINT and SIGHUP on to the server", () => {
+    const target = new EventEmitter();
+    const sent: string[] = [];
+    forwardSignals(target, (signal) => sent.push(signal));
+    for (const signal of FORWARDED_SIGNALS) target.emit(signal);
+    expect(sent).toEqual(["SIGTERM", "SIGINT", "SIGHUP"]);
+  });
+
+  it("skips a signal the platform cannot listen for", () => {
+    const target = { on: (signal: string) => { if (signal === "SIGTERM") throw new Error("not supported"); } };
+    expect(() => forwardSignals(target, () => undefined)).not.toThrow();
+  });
+});
+
+describe("onClientHangup", () => {
+  function setupHangup(stdinEndThrows = false) {
+    const output = new EventEmitter();
+    const ended: number[] = [];
+    const stops: string[] = [];
+    const timer = manualTimer();
+    const stdin = { end: () => { if (stdinEndThrows) throw new Error("closed"); ended.push(1); } };
+    const gone = onClientHangup(output, { child: { stdin }, stop: (s) => stops.push(s), setTimer: timer.setTimer });
+    return { output, ended, stops, timer, gone };
+  }
+
+  it("turns a write error into the end of the session: the server's input ends, then it is stopped", () => {
+    const { output, ended, stops, timer, gone } = setupHangup();
+    expect(gone()).toBe(false);
+    const epipe = Object.assign(new Error("write EPIPE"), { code: "EPIPE" });
+    expect(() => output.emit("error", epipe)).not.toThrow();
+    output.emit("error", epipe);
+    expect(gone()).toBe(true);
+    expect(ended).toEqual([1]);
+    expect(stops).toEqual([]);
+    expect(timer.ms()).toBe(DRAIN_TIMEOUT_MS);
+    timer.fire();
+    expect(stops).toEqual(["SIGTERM"]);
+  });
+
+  it("still stops the server when its input is already closed", () => {
+    const { output, stops, timer } = setupHangup(true);
+    expect(() => output.emit("error", new Error("EPIPE"))).not.toThrow();
+    timer.fire();
+    expect(stops).toEqual(["SIGTERM"]);
   });
 });
