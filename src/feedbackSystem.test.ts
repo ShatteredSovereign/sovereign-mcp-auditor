@@ -1,5 +1,6 @@
+import { execFileSync, spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { closeSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough, Writable } from "node:stream";
@@ -235,18 +236,35 @@ describe("feedbackMain", () => {
     expect(report).not.toContain("TAIL-MARKER");
   });
 
-  it("reads an attached log from a pipe such as /dev/stdin", () => {
+  it("reads an attached log from a pipe such as /dev/stdin", async () => {
     const dir = mkdtempSync(join(tmpdir(), "feedback-pipe-"));
     dirs.push(dir);
-    const file = join(dir, "big.log");
-    writeFileSync(file, "piped content here\n".repeat(1000));
-    const fd = openSync(file, "r");
+    const content = "piped content here\n".repeat(100);
+    if (process.platform === "win32") {
+      // Windows has no named pipes as files: a plain file still exercises the read loop.
+      const file = join(dir, "log.txt");
+      writeFileSync(file, content);
+      expect(readFileStart(file)).toBe(content);
+      return;
+    }
+    // A named pipe cannot be seeked, which is also true of /dev/stdin when input is piped in.
+    const fifo = join(dir, "fifo");
+    execFileSync("mkfifo", [fifo]);
+    const child = spawn(process.execPath, ["-e", "require('fs').writeFileSync(process.argv[1], process.argv[2])", fifo, content], { stdio: "ignore" });
+    const done = new Promise<void>((resolve) => {
+      child.on("close", () => {
+        resolve();
+      });
+    });
     try {
-      expect(readFileStart("/dev/fd/" + String(fd))).toContain("piped content here");
+      expect(readFileStart(fifo)).toBe(content);
     } finally {
-      closeSync(fd);
+      await done;
     }
   });
+
+
+
 
   it("goes through gh with its own spawn", async () => {
     const { spawn, calls } = fakeSpawn({ code: 0, stdout: "https://github.com/x/pkg-x/issues/2" });

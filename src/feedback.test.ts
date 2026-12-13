@@ -196,6 +196,14 @@ describe("redactText: keys and tokens", () => {
     expect(clean(many)).not.toContain("s3cret");
   });
 
+  it("removes an unquoted secret value that contains spaces, up to the end of the line or a comma", () => {
+    expect(clean("password: correct horse battery staple")).toBe("password: [REDACTED]");
+    expect(clean("password=my s3cret")).toBe("password=[REDACTED]");
+    expect(clean("password: two words\nnext: kept")).toBe("password: [REDACTED]\nnext: kept");
+    expect(clean('{"apiKey": abc def, "n": 1}')).toBe('{"apiKey": [REDACTED], "n": 1}');
+    expect(clean("password: [REDACTED]")).toBe("password: [REDACTED]");
+  });
+
   it("keeps token counts, which are numbers about usage and not secrets", () => {
     expect(clean('usage: {"total_tokens": 50, "max_tokens": "4096"}')).toBe('usage: {"total_tokens": 50, "max_tokens": "4096"}');
     expect(clean("token=123456")).toBe("token=[REDACTED]");
@@ -298,6 +306,7 @@ describe("redactText: people and places", () => {
     expect(clean("file:%2Fhome%2Fjohn%20doe%2Fx")).toBe("file:~%2Fx");
     expect(clean("C%3A%5CUsers%5CJohn%20Doe%5Cz")).toBe("~%5Cz");
     expect(clean("a%20b")).toBe("a%20b");
+    expect(clean("file:%2Fhome%2Fjane%20smith%20here")).toBe("file:~%20smith%20here");
   });
 
   it("does not turn a longer name into a home directory match", () => {

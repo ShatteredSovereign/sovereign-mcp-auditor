@@ -159,7 +159,7 @@ const SECRET_NAME =
   "(?:api[_-]?key|access[_-]?key|secret|token|passw(?:or)?d|pwd|credential|private[_-]?key|authorization|session[_-]?id|signature|cookie)";
 
 const ASSIGNMENT = new RegExp(
-  "(" + SECRET_NAME + "[A-Za-z0-9_.-]{0,40}[\"']?\\s*(?:[:=](?![=>])|={2,3}|=>)\\s*)(\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|[^\\s,;&\"'})\\]]+)",
+  "(" + SECRET_NAME + "[A-Za-z0-9_.-]{0,40}[\"']?\\s*(?:[:=](?![=>])|={2,3}|=>)\\s*)(\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|[^\\r\\n,;&\"'})\\]]+)",
   "gi",
 );
 
@@ -259,8 +259,8 @@ const RULES: readonly Rule[] = [
   { pattern: /(--?(?:api[_-]?key|access[_-]?key|token|secret|passw(?:or)?d|pwd)[A-Za-z0-9_-]{0,20}[ \t]+)(?!-)("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\S+)/gi, replace: redactFlag },
   { pattern: /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g, replace: "[REDACTED:email]" },
   // Home directories: Windows (also escaped or URL-encoded), macOS, Linux.
-  { pattern: /(?:[A-Za-z]:)?[\\/]+(?:Users|home)[\\/]+[^\\/\s"'<>:*?|,;()[\]{}]+(?: [^\\/\s"'<>:*?|,;()[\]{}]+(?=[\\/]))*(?:(?-i: [A-Z])[^\\/\s"'<>:*?|,;()[\]{}]*)?/gi, replace: "~" },
-  { pattern: /(?:[A-Za-z]%3A)?(?:%5C|%2F)+(?:Users|home)(?:%5C|%2F)+[^%\s"'&]+(?:%20[^%\s"'&]+(?=(?:%5C|%2F)))*(?:%20(?-i:[A-Z])[^%\s"'&]*)?/gi, replace: "~" },
+  { pattern: /(?:[A-Za-z]:)?[\\/]+(?:Users|home)[\\/]+[^\\/\s"'<>:*?|,;()[\]{}]+(?: [^\\/\s"'<>:*?|,;()[\]{}]+(?=[\\/]))*( [^\s\\/"'<>:*?|,;()[\]{}]+)?/gi, replace: redactHome },
+  { pattern: /(?:[A-Za-z]%3A)?(?:%5C|%2F)+(?:Users|home)(?:%5C|%2F)+[^%\s"'&]+(?:%20[^%\s"'&]+(?=(?:%5C|%2F)))*(%20[^%\s"'&]+)?/gi, replace: redactEncodedHome },
   { pattern: /(?<![A-Za-z0-9_.-])\/root(?![A-Za-z0-9_.-])/g, replace: "~" },
   { pattern: /(?<![A-Za-z0-9])[0-9a-fA-F]{32,}(?![A-Za-z0-9])/g, replace: "[REDACTED:hex]" },
   { pattern: /(?<![A-Za-z0-9+/_=-])[A-Za-z0-9+/_-]{40,}={0,2}/g, replace: redactLongRun },
@@ -308,6 +308,19 @@ function redactBlocks(text: string): string {
     if (marked) hideDeeperThan = indent;
   });
   return out.join("\n");
+}
+
+/**
+ * Replace a home directory with ~. A following word is part of the user name only when it starts
+ * with a capital letter ("C:\Users\Jane Smith"); otherwise it is ordinary text and stays.
+ */
+function redactHome(_match: string, extra: string | undefined): string {
+  return extra === undefined || /^ [A-Z]/.test(extra) ? "~" : "~" + extra;
+}
+
+/** Same as {@link redactHome}, for URL-encoded paths where a space is written %20. */
+function redactEncodedHome(_match: string, extra: string | undefined): string {
+  return extra === undefined || /^%20[A-Z]/.test(extra) ? "~" : "~" + extra;
 }
 
 /** Escape text for use inside a regular expression. */
