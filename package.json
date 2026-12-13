@@ -68,6 +68,10 @@
       {
         "command": "sovereign-mcp-auditor.showAppResources",
         "title": "Sovereign MCP Auditor: Show MCP App UI Resources"
+      },
+      {
+        "command": "sovereign-mcp-auditor.reportIssue",
+        "title": "Sovereign MCP Auditor: Report a Bug or Request a Feature"
       }
     ],
     "viewsContainers": {

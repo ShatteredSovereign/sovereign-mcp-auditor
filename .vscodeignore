@@ -25,6 +25,8 @@ out/testVscode.*
 # The command-line scanner is run from a clone (node out/cli.js), not from the extension.
 out/cli.*
 out/cliArgs.*
+out/feedbackCli.*
+out/feedbackSystem.*
 out/scan.*
 out/scanReport.*
 

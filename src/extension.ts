@@ -31,6 +31,35 @@ import { LintReport } from "./lintReport";
 import { UiResources } from "./uiResources";
 import { UiResourceReport } from "./uiResourceReport";
 import { ArgumentWarnings } from "./argumentWarnings";
+import { reportIssue } from "./reportIssue";
+import type { ReportIssueUi } from "./reportIssue";
+
+/** The editor calls behind Report a Bug or Request a Feature (the flow itself is in reportIssue.ts). */
+function reportIssueUi(): ReportIssueUi {
+  return {
+    pickKind: async () => {
+      const picked = await vscode.window.showQuickPick(
+        [
+          { label: "Bug report", description: "Something does not work", report: "bug" as const },
+          { label: "Feature request", description: "Something you would like it to do", report: "feature" as const },
+        ],
+        { title: "Sovereign MCP Auditor: what would you like to report?", ignoreFocusOut: true }
+      );
+      return picked?.report;
+    },
+    ask: (prompt) => Promise.resolve(vscode.window.showInputBox({ prompt, ignoreFocusOut: true })),
+    showDraft: async (markdown) => {
+      const doc = await vscode.workspace.openTextDocument({ language: "markdown", content: markdown });
+      await vscode.window.showTextDocument(doc, { viewColumn: vscode.ViewColumn.Beside, preview: false });
+    },
+    choose: async (message, actions) => vscode.window.showInformationMessage(message, ...actions),
+    openExternal: async (url) => vscode.env.openExternal(vscode.Uri.parse(url, true)),
+    copy: async (text) => vscode.env.clipboard.writeText(text),
+    notify: (message) => {
+      void vscode.window.showInformationMessage(message);
+    },
+  };
+}
 
 // ── IPC server for proxy processes ───────────────────────────────────────────
 let ipcServer: net.Server | null = null;
@@ -204,6 +233,14 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand("sovereign-mcp-auditor.forgetToolPins", () => pinReview.forgetAll()),
     vscode.commands.registerCommand("sovereign-mcp-auditor.showToolDefinitions", () => lintReport.show()),
     vscode.commands.registerCommand("sovereign-mcp-auditor.showAppResources", () => uiReport.show()),
+    vscode.commands.registerCommand("sovereign-mcp-auditor.reportIssue", () =>
+      reportIssue(reportIssueUi(), {
+        packageName: "sovereign-mcp-auditor",
+        packageVersion: String((context.extension.packageJSON as { version?: unknown }).version),
+        nodeVersion: process.version,
+        editor: vscode.env.appName + " " + vscode.version,
+      }).catch(reportFailure)
+    ),
     globalTrafficLog.onChange((entry) => argumentWarnings.observe(entry)),
     globalTrafficLog.onChange((entry) => {
       if (uiResources.observe(entry)) uiReport.refresh().catch(reportFailure);

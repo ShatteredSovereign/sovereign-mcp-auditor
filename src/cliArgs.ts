@@ -4,6 +4,7 @@
  *
  *   sovereign-mcp-auditor scan [--workspace <dir>] [--json] [--no-global]
  *   sovereign-mcp-auditor --help | --version
+ *   sovereign-mcp-auditor feedback ...   (handled in cli.ts; see feedbackCli.ts)
  */
 
 export type CliCommand =
@@ -26,7 +27,12 @@ Options:
   -v, --version      Show the version
 
 Exit codes: 0 nothing critical or high, 1 critical or high finding,
-2 usage error, 3 some config files could not be read.`;
+2 usage error, 3 some config files could not be read.
+
+sovereign-mcp-auditor feedback [options]
+  Report a bug or request a feature: drafts it, removes secrets and personal paths,
+  and opens a pre-filled GitHub issue for you to review and submit.
+  Run sovereign-mcp-auditor feedback --help for the options.`;
 
 /** Parse `argv` (without the node and script paths). */
 export function parseCliArgs(argv: readonly string[]): CliCommand {

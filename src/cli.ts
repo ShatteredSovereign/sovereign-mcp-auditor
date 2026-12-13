@@ -13,6 +13,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { parseCliArgs, USAGE } from "./cliArgs";
 import type { Host } from "./configDiscovery";
+import { feedbackMain, realProcess } from "./feedbackSystem";
 import { runScan } from "./scan";
 import type { SourceScanner } from "./sourceScanner";
 import { EXIT_OK, EXIT_USAGE, exitCodeFor, formatJson, formatText } from "./scanReport";
@@ -25,19 +26,33 @@ export interface CliIo {
   readonly host?: Host;
   /** Where sources are scanned; defaults to a worker thread with a deadline (sourceScanner.ts). */
   readonly scanner?: SourceScanner;
+  /** Runs the feedback command with the arguments after the word feedback; defaults to the real terminal, browser and gh (feedbackSystem.ts). */
+  readonly feedback?: (args: readonly string[]) => Promise<number>;
+}
+
+/** The package's name and version, or placeholders when package.json is not next to out/. */
+function packageInfo(): { name: string; version: string } {
+  try {
+    const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "package.json"), "utf-8")) as { name?: unknown; version?: unknown };
+    return {
+      name: typeof manifest.name === "string" ? manifest.name : "sovereign-mcp-auditor",
+      version: typeof manifest.version === "string" ? manifest.version : "unknown",
+    };
+  } catch {
+    return { name: "sovereign-mcp-auditor", version: "unknown" }; // A copied out/ folder without its package.json still runs.
+  }
 }
 
 function version(): string {
-  try {
-    const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "package.json"), "utf-8")) as { version?: unknown };
-    return typeof manifest.version === "string" ? manifest.version : "unknown";
-  } catch {
-    return "unknown"; // A copied out/ folder without its package.json still runs.
-  }
+  return packageInfo().version;
 }
 
 /** Run the CLI and return the exit code. Never rejects. */
 export async function main(argv: readonly string[], io: CliIo): Promise<number> {
+  if (argv[0] === "feedback") {
+    const run = io.feedback ?? ((args) => feedbackMain(args, packageInfo(), "node out/cli.js", undefined, realProcess()));
+    return run(argv.slice(1));
+  }
   const command = parseCliArgs(argv);
   if (command.kind === "error") {
     io.stderr(`sovereign-mcp-auditor: ${command.message}\n\n${USAGE}`);

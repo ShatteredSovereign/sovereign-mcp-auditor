@@ -1,0 +1,448 @@
+/**
+ * Build a bug report or feature request that the user reviews and submits
+ * themselves. Nothing here sends anything: the result is text plus a
+ * pre-filled GitHub "new issue" link.
+ *
+ * Everything that goes into a report is run through {@link redactText} first, which
+ * removes home-directory paths, API keys and tokens, e-mail addresses and
+ * environment-variable values. Redaction is pattern based and best effort,
+ * so the user always reviews the text before submitting it.
+ *
+ * @packageDocumentation
+ */
+
+import { arch, homedir, platform, release } from "node:os";
+
+/** What the report is about. */
+export type FeedbackKind = "bug" | "feature";
+
+/** What the user wants to say. Every text field is redacted before it is used. */
+export interface FeedbackInput {
+  /** A bug report or a feature request. */
+  readonly kind: FeedbackKind;
+  /** One-line summary; becomes the issue title. */
+  readonly title: string;
+  /** For a bug, what happened. For a feature, the problem to solve. */
+  readonly description: string;
+  /** Bug: how to reproduce it. */
+  readonly steps?: string;
+  /** Bug: what was expected instead. */
+  readonly expected?: string;
+  /** Bug: what actually happened, if different from or more specific than the description. */
+  readonly actual?: string;
+  /** Feature: what the user would like to see. */
+  readonly proposal?: string;
+  /** Feature: what the user tried or considered instead. */
+  readonly alternatives?: string;
+  /** An error message, or an Error whose message and stack are attached (bugs). */
+  readonly error?: string | Error;
+}
+
+/** Facts about the package and machine; anything left out is read from the running process. */
+export interface FeedbackContext {
+  /** Package name, which is also the GitHub repository name. */
+  readonly packageName: string;
+  /** Package version. */
+  readonly packageVersion: string;
+  /** GitHub account that owns the repository (default ShatteredSovereign). */
+  readonly owner?: string;
+  /** Node.js version, such as v22.12.0. */
+  readonly nodeVersion?: string;
+  /** Operating system family, such as linux, darwin or win32. */
+  readonly platform?: string;
+  /** CPU architecture, such as x64 or arm64. */
+  readonly arch?: string;
+  /** Operating system release string. */
+  readonly osRelease?: string;
+  /** The editor and its version, for tools that run inside one, such as VS Code 1.99. */
+  readonly editor?: string;
+  /** Environment variables whose values must never appear (default: process.env). */
+  readonly env?: Readonly<Record<string, string | undefined>>;
+  /** Home directory to replace with ~ (default: the current user's). */
+  readonly homeDir?: string;
+}
+
+/** One filled-in section of the report. Its id matches a field in the GitHub issue form. */
+export interface FeedbackField {
+  /** The issue-form field id, used as the URL parameter name. */
+  readonly id: string;
+  /** The heading shown on the form and in the text version. */
+  readonly label: string;
+  /** Redacted text. */
+  readonly value: string;
+  /** True when the value is shown as a code block in the text version. */
+  readonly code: boolean;
+}
+
+/** A redacted, ready-to-review report. */
+export interface FeedbackReport {
+  /** A bug report or a feature request. */
+  readonly kind: FeedbackKind;
+  /** GitHub account that owns the repository. */
+  readonly owner: string;
+  /** Repository name. */
+  readonly repo: string;
+  /** Redacted one-line title. */
+  readonly title: string;
+  /** File name of the issue form this report fills in. */
+  readonly template: string;
+  /** Non-empty sections, in form order. */
+  readonly fields: readonly FeedbackField[];
+}
+
+/** A pre-filled link plus the full text it was built from. */
+export interface FeedbackLink {
+  /** The GitHub new-issue link. */
+  readonly url: string;
+  /** True when sections were shortened to fit the link; the body is still complete. */
+  readonly truncated: boolean;
+  /** The complete report as Markdown, for copying or saving. */
+  readonly body: string;
+}
+
+/** Options for {@link feedbackUrl}. */
+export interface FeedbackUrlOptions {
+  /** Longest link to produce, in characters (default 6000; GitHub answered 500 for links over about 6,400 characters when measured in December 2026, and 414 over about 8,100). */
+  readonly maxLength?: number;
+}
+
+/** Options for {@link redactText}. */
+export interface RedactOptions {
+  /** Environment whose secret-looking values are removed wherever they appear (default: process.env). */
+  readonly env?: Readonly<Record<string, string | undefined>>;
+  /** Home directory to replace with ~ (default: the current user's). */
+  readonly homeDir?: string;
+}
+
+const MARK = "[REDACTED]";
+const MAX_INPUT_CHARS = 200_000;
+const MAX_TITLE_CHARS = 120;
+const DEFAULT_OWNER = "ShatteredSovereign";
+const DEFAULT_MAX_URL = 6000;
+const TRUNCATION_NOTE = "\n[shortened to fit the link]";
+const MIN_FIELD_CHARS = 200;
+
+const TEMPLATES: Readonly<Record<FeedbackKind, string>> = {
+  bug: "bug_report.yml",
+  feature: "feature_request.yml",
+};
+
+type Replacer = (match: string, ...groups: string[]) => string;
+
+interface Rule {
+  readonly pattern: RegExp;
+  readonly replace: string | Replacer;
+}
+
+const KNOWN_TOKEN = new RegExp(
+  "(?<![A-Za-z0-9])(?:" +
+    [
+      "sk-[A-Za-z0-9_-]{12,}",
+      "(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{16,}",
+      "github_pat_[A-Za-z0-9_]{16,}",
+      "AIza[0-9A-Za-z_-]{20,}",
+      "xai-[A-Za-z0-9_-]{12,}",
+      "gsk_[A-Za-z0-9]{20,}",
+      "pplx-[A-Za-z0-9]{20,}",
+      "hf_[A-Za-z0-9]{20,}",
+      "(?:AKIA|ASIA)[0-9A-Z]{12,}",
+      "xox[abprs]-[A-Za-z0-9-]{10,}",
+      "npm_[A-Za-z0-9]{20,}",
+      "glpat-[A-Za-z0-9_-]{16,}",
+      "(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{12,}",
+      "eyJ[A-Za-z0-9_-]{8,}\\.eyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]*",
+    ].join("|") +
+    ")",
+  "g",
+);
+
+const SECRET_NAME =
+  "(?:api[_-]?key|access[_-]?key|secret|token|passw(?:or)?d|pwd|credential|private[_-]?key|authorization|session[_-]?id|signature|cookie)";
+
+const ASSIGNMENT = new RegExp(
+  "(" + SECRET_NAME + "[A-Za-z0-9_.-]{0,40}[\"']?\\s*[:=]\\s*)(\"[^\"\\r\\n]*\"|'[^'\\r\\n]*'|[^\\s,;&\"'})\\]]+)",
+  "gi",
+);
+
+const SAFE_ENV_NAMES = new Set(["NODE_ENV", "CI", "TERM", "LANG", "TZ", "NO_COLOR", "FORCE_COLOR"]);
+const ENV_NAME_SECRET = /key|token|secret|passw|credential|auth|cookie|session|private|signature|dsn|conn/i;
+
+/** True for values that carry no information worth hiding: numbers and booleans. */
+function isPlainValue(value: string): boolean {
+  return /^["']?(?:\d+|true|false)["']?$/i.test(value);
+}
+
+/** Keep a replacement that has already happened, so redacting twice changes nothing. */
+function alreadyRedacted(value: string): boolean {
+  return value.startsWith("[REDACTED");
+}
+
+/** Shannon entropy of a string, in bits per character. */
+function entropy(text: string): number {
+  const counts = new Map<string, number>();
+  for (const char of text) counts.set(char, (counts.get(char) ?? 0) + 1);
+  let bits = 0;
+  for (const count of counts.values()) {
+    const p = count / text.length;
+    bits -= p * Math.log2(p);
+  }
+  return bits;
+}
+
+/** A long run of base64-like characters that looks random rather than like a word or a path. */
+function looksRandom(token: string): boolean {
+  const classes = [/[a-z]/, /[A-Z]/, /[0-9]/].filter((re) => re.test(token)).length;
+  return classes >= 2 && entropy(token) >= 4.2;
+}
+
+function redactAssignment(match: string, head: string, value: string): string {
+  if (alreadyRedacted(value)) return match;
+  if (/^["']?\d+["']?$/.test(value) && /tokens[\W_]*$/i.test(head)) return match;
+  return head + MARK;
+}
+
+function redactEnvAssignment(match: string, head: string, value: string): string {
+  const name = head.slice(0, -1);
+  return SAFE_ENV_NAMES.has(name) || alreadyRedacted(value) || isPlainValue(value) ? match : head + MARK;
+}
+
+function redactEnvLine(match: string, lead: string, name: string, value: string): string {
+  return SAFE_ENV_NAMES.has(name) || alreadyRedacted(value) || isPlainValue(value.trim()) ? match : lead + name + "=" + MARK;
+}
+
+function redactBearer(match: string, word: string, token: string): string {
+  return /[0-9._~+/=-]/.test(token) ? word + " " + MARK : match;
+}
+
+function redactLongRun(match: string): string {
+  return looksRandom(match.replace(/=+$/, "")) ? "[REDACTED:secret]" : match;
+}
+
+function redactFlag(match: string, head: string, value: string): string {
+  return alreadyRedacted(value) ? match : head + MARK;
+}
+
+const RULES: readonly Rule[] = [
+  // Terminal colour codes only add noise to a pasted error.
+  // eslint-disable-next-line no-control-regex
+  { pattern: /\u001b\[[0-9;?]*[A-Za-z]/g, replace: "" },
+  {
+    pattern: /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/g,
+    replace: "[REDACTED:private-key]",
+  },
+  { pattern: /:\/\/[^\s/@]+@/g, replace: "://" + MARK + "@" },
+  {
+    pattern: /\b(authorization|proxy-authorization|x-api-key|api-key|x-auth-token|set-cookie|cookie)(["']?\s*[:=]\s*)["']?[^\r\n]*/gi,
+    replace: (_match: string, name: string, sep: string): string => name + sep + MARK,
+  },
+  { pattern: /\b(bearer)[ \t]+([A-Za-z0-9._~+/=-]{8,})/gi, replace: redactBearer },
+  { pattern: KNOWN_TOKEN, replace: MARK },
+  { pattern: ASSIGNMENT, replace: redactAssignment },
+  { pattern: /(--?(?:api[_-]?key|access[_-]?key|token|secret|passw(?:or)?d|pwd)[A-Za-z0-9_-]{0,20}[ \t]+)(?!-)(\S+)/gi, replace: redactFlag },
+  { pattern: /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g, replace: "[REDACTED:email]" },
+  // Home directories: Windows (also escaped or URL-encoded), macOS, Linux.
+  { pattern: /(?:[A-Za-z]:)?[\\/]+(?:Users|home)[\\/]+[^\\/\s"'<>:*?|,;()[\]{}]+/gi, replace: "~" },
+  { pattern: /[A-Za-z]%3A(?:%5C|%2F)+(?:Users|home)(?:%5C|%2F)+[^%\s"'&]+/gi, replace: "~" },
+  { pattern: /(?<![A-Za-z0-9_.-])\/root(?![A-Za-z0-9_.-])/g, replace: "~" },
+  { pattern: /(?<![A-Za-z0-9])[0-9a-fA-F]{32,}(?![A-Za-z0-9])/g, replace: "[REDACTED:hex]" },
+  { pattern: /(?<![A-Za-z0-9+/_=-])[A-Za-z0-9+/_-]{40,}={0,2}/g, replace: redactLongRun },
+  { pattern: /^([ \t]*(?:export[ \t]+|set[ \t]+)?)([A-Z][A-Z0-9_]{2,})=(.*)$/gm, replace: redactEnvLine },
+  { pattern: /(?<![A-Za-z0-9_])([A-Z][A-Z0-9_]{2,}=)("[^"\r\n]*"|'[^'\r\n]*'|\S*)/g, replace: redactEnvAssignment },
+];
+
+/** Escape text for use inside a regular expression. */
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+}
+
+/** The ways one directory name can appear in text: as given, with either slash, and JSON-escaped. */
+function pathVariants(dir: string): string[] {
+  const forward = dir.replace(/\\/g, "/");
+  const back = dir.replace(/[\\/]/g, "\\");
+  return [...new Set([dir, forward, back, back.replace(/\\/g, "\\\\")])];
+}
+
+/** Replace the user's own home directory, however its slashes are written, with ~. */
+function replaceHome(text: string, homeDir: string): string {
+  if (homeDir.length < 3 || /^[\\/]+$/.test(homeDir)) return text;
+  const trimmed = homeDir.replace(/[\\/]+$/, "");
+  const alternatives = pathVariants(trimmed).map(escapeRegExp).join("|");
+  return text.replace(new RegExp("(?:" + alternatives + ")(?![A-Za-z0-9_-])", "gi"), "~");
+}
+
+/** Replace every occurrence of the value of each secret-looking environment variable. */
+function replaceEnvValues(text: string, env: Readonly<Record<string, string | undefined>>): string {
+  let result = text;
+  for (const [name, value] of Object.entries(env)) {
+    if (value === undefined || value.length < 6 || !ENV_NAME_SECRET.test(name) || name === "PWD") continue;
+    if (/^\d+$/.test(value) || /^(?:true|false)$/i.test(value)) continue;
+    result = result.split(value).join(MARK);
+  }
+  return result;
+}
+
+/**
+ * Remove what should not leave the machine: environment-variable values,
+ * private keys, API keys and tokens, credentials in URLs and headers,
+ * e-mail addresses, home-directory paths and long random-looking strings.
+ * Running it twice gives the same result as running it once. It is
+ * pattern based, so it can miss an unusual secret; always read the result.
+ *
+ * @param text - The text to clean.
+ * @param options - Environment and home directory to treat as private.
+ * @returns The cleaned text, cut to 200,000 characters if it was longer.
+ */
+export function redactText(text: string, options: RedactOptions = {}): string {
+  const env = options.env ?? process.env;
+  const homeDir = options.homeDir ?? homedir();
+  let result = text.length > MAX_INPUT_CHARS ? text.slice(0, MAX_INPUT_CHARS) : text;
+  result = replaceEnvValues(result, env);
+  result = replaceHome(result, homeDir);
+  for (const rule of RULES) result = result.replace(rule.pattern, rule.replace as Replacer);
+  return result;
+}
+
+/** Message and stack of an Error, or the text as given. */
+function errorText(error: string | Error | undefined): string {
+  if (error === undefined) return "";
+  if (typeof error === "string") return error;
+  return error.stack ?? error.name + ": " + error.message;
+}
+
+/** Cut at a code point boundary so the text never ends in half a character. */
+function cut(text: string, length: number): string {
+  const end = length > 0 && /[\uD800-\uDBFF]/.test(text.charAt(length - 1)) ? length - 1 : length;
+  return text.slice(0, end);
+}
+
+/** The operating system line. */
+function osLine(context: FeedbackContext): string {
+  return (context.platform ?? platform()) + " " + (context.osRelease ?? release()) + " (" + (context.arch ?? arch()) + ")";
+}
+
+type Section = readonly [id: string, label: string, code: boolean, text: string];
+
+/** Each section of a report of the given kind, in the order the issue form asks for them. */
+function sections(input: FeedbackInput, context: FeedbackContext): readonly Section[] {
+  const version = context.packageName + "@" + context.packageVersion;
+  const node = context.nodeVersion ?? process.version;
+  if (input.kind === "feature") {
+    return [
+      ["problem", "What problem are you trying to solve?", false, input.description],
+      ["proposal", "What would you like to see?", false, input.proposal ?? ""],
+      ["alternatives", "What have you tried or considered instead?", false, input.alternatives ?? ""],
+      ["version", "Package version or commit", false, version],
+    ];
+  }
+  const seen = [input.description, input.actual === undefined || input.actual === "" ? "" : "What I saw: " + input.actual];
+  return [
+    ["what-happened", "What happened?", false, seen.filter((part) => part !== "").join("\n\n")],
+    ["expected", "What did you expect instead?", false, input.expected ?? ""],
+    ["reproduce", "Steps or a minimal example to reproduce", false, input.steps ?? ""],
+    ["version", "Package version or commit", false, version],
+    ["node", "Node.js version", false, node],
+    ["editor", "Editor and version", false, context.editor ?? ""],
+    ["os", "Operating system", false, osLine(context)],
+    ["logs", "Output or error messages", true, errorText(input.error)],
+  ];
+}
+
+/**
+ * Build a redacted report from what the user said and facts about this machine.
+ *
+ * @param input - What the user wants to report.
+ * @param context - Package details; machine details are read from the running process when left out.
+ * @returns The report. Empty sections are left out, so the issue form asks the user to fill them in.
+ */
+export function buildFeedbackReport(input: FeedbackInput, context: FeedbackContext): FeedbackReport {
+  const options: RedactOptions = {
+    ...(context.env === undefined ? {} : { env: context.env }),
+    ...(context.homeDir === undefined ? {} : { homeDir: context.homeDir }),
+  };
+  const clean = (text: string): string => redactText(text, options).trim();
+  const fields = sections(input, context)
+    .map(([id, label, code, text]) => ({ id, label, code, value: clean(text) }))
+    .filter((field) => field.value !== "");
+  const title = cut(clean(input.title).replace(/\s+/g, " "), MAX_TITLE_CHARS);
+  return {
+    kind: input.kind,
+    owner: context.owner ?? DEFAULT_OWNER,
+    repo: context.packageName,
+    title,
+    template: TEMPLATES[input.kind],
+    fields,
+  };
+}
+
+/** A code fence longer than any run of backticks inside the text. */
+function fenceFor(text: string): string {
+  const longest = Math.max(2, ...(text.match(/`+/g) ?? []).map((run) => run.length));
+  return "`".repeat(longest + 1);
+}
+
+/** The report as Markdown, with the same headings as the GitHub issue form. */
+function markdownBody(fields: readonly FeedbackField[]): string {
+  return fields
+    .map((field) => {
+      const fence = fenceFor(field.value);
+      const text = field.code ? fence + "text\n" + field.value + "\n" + fence : field.value;
+      return "### " + field.label + "\n\n" + text;
+    })
+    .join("\n\n");
+}
+
+function buildUrl(report: FeedbackReport, fields: readonly FeedbackField[]): string {
+  const params: (readonly [string, string])[] = [["template", report.template], ["title", report.title], ...fields.map((f): readonly [string, string] => [f.id, f.value])];
+  const query = params.map(([name, value]) => name + "=" + encodeURIComponent(value)).join("&");
+  return "https://github.com/" + report.owner + "/" + report.repo + "/issues/new?" + query;
+}
+
+/** Shorten the longest section by a fifth, keeping the start. Returns false when nothing can be shortened. */
+function shortenLongest(fields: FeedbackField[]): boolean {
+  let longest = -1;
+  let size = MIN_FIELD_CHARS;
+  fields.forEach((field, index) => {
+    if (field.value.length > size) {
+      size = field.value.length;
+      longest = index;
+    }
+  });
+  const field = fields[longest];
+  if (field === undefined) return false;
+  const base = field.value.replace(TRUNCATION_NOTE, "");
+  fields[longest] = { ...field, value: cut(base, Math.floor(base.length * 0.8)) + TRUNCATION_NOTE };
+  return true;
+}
+
+/**
+ * Turn a report into a pre-filled GitHub new-issue link for the user to open,
+ * review and submit under their own account. If the link would be too long,
+ * the longest sections are shortened (the start is kept) and the result is
+ * marked truncated; the body always has the full text.
+ *
+ * @param report - A report from {@link buildFeedbackReport}.
+ * @param options - Link length limit.
+ * @returns The link, whether it was shortened, and the full Markdown text.
+ */
+export function feedbackUrl(report: FeedbackReport, options: FeedbackUrlOptions = {}): FeedbackLink {
+  const maxLength = options.maxLength ?? DEFAULT_MAX_URL;
+  const fields = [...report.fields];
+  let url = buildUrl(report, fields);
+  let truncated = false;
+  while (url.length > maxLength && shortenLongest(fields)) {
+    truncated = true;
+    url = buildUrl(report, fields);
+  }
+  return { url, truncated, body: markdownBody(report.fields) };
+}
+
+/**
+ * Facts about the running process for a {@link FeedbackContext}.
+ *
+ * @param packageName - Package name.
+ * @param packageVersion - Package version.
+ * @returns A context with Node.js version, platform, architecture and OS release filled in.
+ */
+export function detectContext(packageName: string, packageVersion: string): FeedbackContext {
+  return { packageName, packageVersion, nodeVersion: process.version, platform: platform(), arch: arch(), osRelease: release() };
+}

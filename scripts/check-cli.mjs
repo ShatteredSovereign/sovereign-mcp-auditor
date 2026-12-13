@@ -42,6 +42,16 @@ expect(text.status === 1 && text.stdout.includes("[CRITICAL] runs-commands"), `t
 expect(run("--help").status === 0, "--help did not exit 0");
 expect(run("scan", "--nope").status === 2, "an unknown option did not exit 2");
 
+// The feedback command prints a pre-filled link and a draft, and sends nothing.
+const feedback = run("feedback", "--bug", "--title", "Check", "--message", "CLI check", "--no-open");
+expect(feedback.status === 0, "feedback did not exit 0: " + feedback.stderr);
+expect(
+  /https:\/\/github\.com\/ShatteredSovereign\/sovereign-mcp-auditor\/issues\/new\?template=bug_report\.yml&title=Check/.test(feedback.stdout) &&
+    feedback.stdout.includes("nothing has been sent"),
+  "feedback output unexpected: " + feedback.stdout.slice(0, 300),
+);
+expect(run("feedback", "--bogus").status === 2, "a bad feedback option did not exit 2");
+
 if (failures.length > 0) {
   console.error("CLI check FAILED:");
   for (const f of failures) console.error(`  - ${f}`);
