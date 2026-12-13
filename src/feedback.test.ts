@@ -591,3 +591,111 @@ describe("issue forms", () => {
     expect(read("feature_request.yml")).toMatch(/^labels: \[enhancement\]$/m);
   });
 });
+
+describe("redactText: separators, escaped spaces, block scalars and blank lines", () => {
+  it("hides an unquoted value that holds a separator with no space after it", () => {
+    expect(clean("password: mySecret&123\n")).toBe("password: [REDACTED]\n");
+    expect(clean("password: my;Secret,123 end\n")).toBe("password: [REDACTED]\n");
+  });
+
+  it("still stops a value at a separator that is followed by a space or a quote", () => {
+    expect(clean('{"apiKey": abc, "n": 1}')).toBe('{"apiKey": [REDACTED], "n": 1}');
+    expect(clean("secret=abc; next=1")).toBe("secret=[REDACTED]; next=1");
+  });
+
+  it("hides a flag value and an inline environment value that use escaped spaces", () => {
+    expect(clean("run --password my\\ secret\\ password done")).toBe("run --password [REDACTED] done");
+    expect(clean("x DB_URL=my\\ secret\\ key done")).toBe("x DB_URL=[REDACTED] done");
+  });
+
+  it("hides a YAML block scalar with an indentation indicator", () => {
+    expect(clean("password: |2\n  secret3\nnext: x")).toBe("password: [REDACTED]\n  [REDACTED]\nnext: x");
+    expect(clean("token: >-\n  secret3\nnext: x")).toBe("token: [REDACTED]\n  [REDACTED]\nnext: x");
+    expect(clean("token: |+2\n  secret3\nnext: x")).not.toContain("secret3");
+  });
+
+  it("hides list items that are mappings under a plain secret key", () => {
+    const out = clean("password:\n- value: secret1\n- other: secret2\nafter");
+    expect(out).not.toContain("secret1");
+    expect(out).not.toContain("secret2");
+    expect(out).toContain("after");
+  });
+
+  it("keeps sibling entries when the secret key is itself a list entry", () => {
+    const out = clean("- password:\n  hunter22\n- name: keep");
+    expect(out).not.toContain("hunter22");
+    expect(out).toContain("- name: keep");
+  });
+
+  it("hides a YAML list that starts after blank lines", () => {
+    const out = clean("password:\n\n  - secret4\n  - secret5\nafter");
+    expect(out).not.toContain("secret4");
+    expect(out).not.toContain("secret5");
+    expect(out).toContain("after");
+  });
+
+  it("does not treat a secret key followed only by blank lines as a list", () => {
+    expect(clean("password:\n\n")).toBe("password:\n\n");
+  });
+
+  it("takes a lowercase word that ends the line as part of a spaced user name", () => {
+    const own = { env: {}, homeDir: "/home/other" };
+    expect(clean("log at /home/john doe", own)).toBe("log at ~");
+    expect(clean("log at /home/john doe\nnext", own)).toBe("log at ~\nnext");
+    expect(clean("log at /home/john doe\r\nnext", own)).not.toContain("doe");
+    expect(clean("log at /home/john doe now", own)).toBe("log at ~ doe now");
+  });
+
+  it("ignores an environment value made only of whitespace", () => {
+    expect(clean("line1\nline2", { env: { API_KEY: "\n" }, homeDir: "/home/fakeuser" })).toBe("line1\nline2");
+    expect(clean("a      b", { env: { API_KEY: "      " }, homeDir: "/home/fakeuser" })).toBe("a      b");
+    expect(clean("a\n \n \nb", { env: { API_KEY: "\n \n \n" }, homeDir: "/home/fakeuser" })).toBe("a\n \n \nb");
+  });
+});
+
+describe("redactText: continuation lines, nested values and credential flags", () => {
+  it("hides a quote that sits inside an unquoted value", () => {
+    expect(clean('password: abc"def ghi')).toBe("password: [REDACTED]");
+  });
+
+  it("hides lines indented under a secret key that has a value on its own line", () => {
+    expect(clean("password: abc\n  continued-secret\nnext: 1")).toBe("password: [REDACTED]\n  [REDACTED]\nnext: 1");
+    const shell = clean("PASSWORD=abc\\\n  def\nnext");
+    expect(shell).not.toContain("def");
+    expect(shell).toContain("next");
+    expect(clean("- token: abc\n    more\n- name: keep")).toBe("- token: [REDACTED]\n    [REDACTED]\n- name: keep");
+  });
+
+  it("does not touch lines at the same indentation after a secret with a value", () => {
+    expect(clean("password: abc\nnext: 1\n  deeper: 2")).toBe("password: [REDACTED]\nnext: 1\n  deeper: 2");
+  });
+
+  it("hides every line of a nested mapping under an empty secret key", () => {
+    const out = clean("password:\n  nested: secret6\n  other: secret7\nnext: 1");
+    expect(out).not.toContain("secret6");
+    expect(out).not.toContain("secret7");
+    expect(out).toContain("next: 1");
+    expect(clean("credential:\n  user: u27\n  pw: p27")).not.toMatch(/u27|p27/);
+  });
+
+  it("leaves a secret key with nothing under it alone", () => {
+        expect(clean("password:\n")).toBe("password:\n");
+  });
+
+  it("knows passphrase and ssh key names", () => {
+    expect(clean("passphrase: secret18")).toBe("passphrase: [REDACTED]");
+    expect(clean("ssh_key: secret25")).toBe("ssh_key: [REDACTED]");
+  });
+
+  it("hides the user:password given to -u or --user", () => {
+    expect(clean("curl -u admin:hunter2 http://x")).toBe("curl -u [REDACTED] http://x");
+    expect(clean("curl --user admin:hunter2")).toBe("curl --user [REDACTED]");
+    expect(clean("curl --proxy-user a:b\\ c d")).toBe("curl --proxy-user [REDACTED] d");
+  });
+
+  it("leaves -u with a plain name, and text that merely contains -u, alone", () => {
+    expect(clean("ls -u name")).toBe("ls -u name");
+    expect(clean("run-u a:b")).toBe("run-u a:b");
+    expect(clean("curl -u -v a:b")).toBe("curl -u -v a:b");
+  });
+});
