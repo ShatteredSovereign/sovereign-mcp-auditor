@@ -164,9 +164,36 @@ describe("redactText: keys and tokens", () => {
     expect(clean("note: |\n  ordinary\n  text")).toBe("note: |\n  ordinary\n  text");
   });
 
+  it("hides a home directory whose user name has a space and a capitalised second part", () => {
+    expect(clean("Error in C:\\Users\\Jane Smith")).toBe("Error in ~");
+    expect(clean("/home/alice Smith went")).toBe("~ went");
+    expect(clean("see /Users/Bob Jones.")).toBe("see ~");
+    expect(clean("C%3A%5CUsers%5CJane%20Smith")).toBe("~");
+  });
+
   it("leaves a NUL that is not its own marker alone, and removes its marker even when it hides nothing", () => {
     expect(clean("a\u0000b plain")).toBe("a\u0000b plain");
     expect(clean("\u0000password: |\n  abc")).toBe("password: [REDACTED]\n  [REDACTED]");
+  });
+
+  it("removes a secret compared with === or ==", () => {
+    expect(clean('if (password === "mys3cret")')).toBe("if (password === [REDACTED])");
+    expect(clean('password == "mys3cret"')).toBe("password == [REDACTED]");
+    expect(clean('password !== "mys3cret"')).toBe('password !== "mys3cret"');
+  });
+
+  it("removes the continuation lines of a multi-line quoted environment value", () => {
+    expect(clean('export DATA="line1\ns3cret_line2"')).toBe("export DATA=[REDACTED]");
+    expect(clean('DATA="line1\ns3cret_line2"\nNEXT=1')).toBe("DATA=[REDACTED]\nNEXT=1");
+    expect(clean("DATA='line1\ns3cret2'\nafter")).toBe("DATA=[REDACTED]\nafter");
+    expect(clean('DATA="closed"\nnext line')).toBe("DATA=[REDACTED]\nnext line");
+    expect(clean('NODE_ENV="a\nb"')).toBe('NODE_ENV="a b"');
+    const unclosed = clean('DATA="line1\ns3cret continues\nmore s3cret\n\nafter blank');
+    expect(unclosed).not.toContain("s3cret");
+    expect(unclosed).toContain("after blank");
+    expect(clean(unclosed)).toBe(unclosed);
+    const many = 'DATA="open\n' + "s3cret\n".repeat(210);
+    expect(clean(many)).not.toContain("s3cret");
   });
 
   it("keeps token counts, which are numbers about usage and not secrets", () => {
@@ -262,7 +289,7 @@ describe("redactText: people and places", () => {
     expect(clean("/home/john doe/z")).toBe("~/z");
     expect(clean("/Users/a b/c d/e")).toBe("~/c d/e");
     expect(clean("/home/john doe is here")).toBe("~ doe is here");
-    expect(clean("C:\\Users\\John Doe")).toBe("~ Doe");
+    expect(clean("C:\\Users\\John Doe")).toBe("~");
   });
 
   it("replaces URL-encoded home directories on Linux and macOS, including names with %20", () => {

@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough, Writable } from "node:stream";
@@ -233,6 +233,19 @@ describe("feedbackMain", () => {
     const report = readFileSync(outFile, "utf8");
     expect(report).toContain("Z".repeat(1000));
     expect(report).not.toContain("TAIL-MARKER");
+  });
+
+  it("reads an attached log from a pipe such as /dev/stdin", () => {
+    const dir = mkdtempSync(join(tmpdir(), "feedback-pipe-"));
+    dirs.push(dir);
+    const file = join(dir, "big.log");
+    writeFileSync(file, "piped content here\n".repeat(1000));
+    const fd = openSync(file, "r");
+    try {
+      expect(readFileStart("/dev/fd/" + String(fd))).toContain("piped content here");
+    } finally {
+      closeSync(fd);
+    }
   });
 
   it("goes through gh with its own spawn", async () => {

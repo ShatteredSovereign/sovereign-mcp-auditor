@@ -159,7 +159,7 @@ const SECRET_NAME =
   "(?:api[_-]?key|access[_-]?key|secret|token|passw(?:or)?d|pwd|credential|private[_-]?key|authorization|session[_-]?id|signature|cookie)";
 
 const ASSIGNMENT = new RegExp(
-  "(" + SECRET_NAME + "[A-Za-z0-9_.-]{0,40}[\"']?\\s*(?:[:=](?!>)|=>)\\s*)(\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|[^\\s,;&\"'})\\]]+)",
+  "(" + SECRET_NAME + "[A-Za-z0-9_.-]{0,40}[\"']?\\s*(?:[:=](?![=>])|={2,3}|=>)\\s*)(\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|[^\\s,;&\"'})\\]]+)",
   "gi",
 );
 
@@ -252,15 +252,15 @@ const RULES: readonly Rule[] = [
   },
   // A quoted secret whose closing quote is missing: hide the rest rather than guess where it ends.
   {
-    pattern: new RegExp("(" + SECRET_NAME + "[A-Za-z0-9_.-]{0,40}[\"']?\\s*(?:[:=](?!>)|=>)\\s*)(\"[^\"]*|'[^']*)$", "gi"),
+    pattern: new RegExp("(" + SECRET_NAME + "[A-Za-z0-9_.-]{0,40}[\"']?\\s*(?:[:=](?![=>])|={2,3}|=>)\\s*)(\"[^\"]*|'[^']*)$", "gi"),
     replace: redactAssignment,
   },
   { pattern: ASSIGNMENT, replace: redactAssignment },
   { pattern: /(--?(?:api[_-]?key|access[_-]?key|token|secret|passw(?:or)?d|pwd)[A-Za-z0-9_-]{0,20}[ \t]+)(?!-)("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\S+)/gi, replace: redactFlag },
   { pattern: /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g, replace: "[REDACTED:email]" },
   // Home directories: Windows (also escaped or URL-encoded), macOS, Linux.
-  { pattern: /(?:[A-Za-z]:)?[\\/]+(?:Users|home)[\\/]+[^\\/\s"'<>:*?|,;()[\]{}]+(?: [^\\/\s"'<>:*?|,;()[\]{}]+(?=[\\/]))*/gi, replace: "~" },
-  { pattern: /(?:[A-Za-z]%3A)?(?:%5C|%2F)+(?:Users|home)(?:%5C|%2F)+[^%\s"'&]+(?:%20[^%\s"'&]+(?=(?:%5C|%2F)))*/gi, replace: "~" },
+  { pattern: /(?:[A-Za-z]:)?[\\/]+(?:Users|home)[\\/]+[^\\/\s"'<>:*?|,;()[\]{}]+(?: [^\\/\s"'<>:*?|,;()[\]{}]+(?=[\\/]))*(?:(?-i: [A-Z])[^\\/\s"'<>:*?|,;()[\]{}]*)?/gi, replace: "~" },
+  { pattern: /(?:[A-Za-z]%3A)?(?:%5C|%2F)+(?:Users|home)(?:%5C|%2F)+[^%\s"'&]+(?:%20[^%\s"'&]+(?=(?:%5C|%2F)))*(?:%20(?-i:[A-Z])[^%\s"'&]*)?/gi, replace: "~" },
   { pattern: /(?<![A-Za-z0-9_.-])\/root(?![A-Za-z0-9_.-])/g, replace: "~" },
   { pattern: /(?<![A-Za-z0-9])[0-9a-fA-F]{32,}(?![A-Za-z0-9])/g, replace: "[REDACTED:hex]" },
   { pattern: /(?<![A-Za-z0-9+/_=-])[A-Za-z0-9+/_-]{40,}={0,2}/g, replace: redactLongRun },
@@ -342,6 +342,42 @@ function replaceEnvValues(text: string, env: Readonly<Record<string, string | un
 }
 
 /**
+ * Join the lines of a multi-line quoted value on an environment-style line into one line, so the
+ * line rules, which stop at a line end, see the whole value. A value that never closes is left alone.
+ */
+function joinMultilineEnvValues(text: string): string {
+  const lines = text.split("\n");
+  const out: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i] as string;
+    const end = closingLine(lines, i);
+    out.push(end === i ? line : lines.slice(i, end + 1).join(" "));
+    i = end;
+  }
+  return out.join("\n");
+}
+
+/** The last line after start that is not blank, within the limit. */
+function lastLineBeforeBlank(lines: readonly string[], start: number): number {
+  let j = start;
+  while (j + 1 < lines.length && (lines[j + 1] as string).trim() !== "") j++;
+  return j;
+}
+
+/** The line on which a multi-line quoted environment value that starts on line start closes, or the last line to hide if it never closes (lines up to a blank line), or start if there is nothing to join. */
+function closingLine(lines: readonly string[], start: number): number {
+  const line = lines[start] as string;
+  const open = /^[ \t]*(?:export[ \t]+|set[ \t]+)?[A-Za-z_][A-Za-z0-9_]*=[ \t]*(["'])/.exec(line);
+  const quote = open?.[1];
+  if (open === null || quote === undefined || line.slice(open[0].length).includes(quote)) return start;
+  for (let j = start + 1; j < lines.length && j - start <= 200; j++) {
+    if ((lines[j] as string).includes(quote)) return j;
+  }
+  // Never closed: hide the lines that follow until a blank line, the end, or the same limit.
+  return lastLineBeforeBlank(lines, start);
+}
+
+/**
  * Remove what should not leave the machine: environment-variable values,
  * private keys, API keys and tokens, credentials in URLs and headers,
  * e-mail addresses, home-directory paths and long random-looking strings.
@@ -356,7 +392,7 @@ export function redactText(text: string, options: RedactOptions = {}): string {
   const env = options.env ?? process.env;
   const homeDir = options.homeDir ?? homedir();
   // Redact first and cut afterwards: a cut made first could split a secret so that no rule matches it.
-  let result = replaceEnvValues(text, env);
+  let result = replaceEnvValues(joinMultilineEnvValues(text), env);
   result = replaceHome(result, homeDir);
   for (const rule of RULES) result = result.replace(rule.pattern, rule.replace as Replacer);
   result = redactBlocks(result);

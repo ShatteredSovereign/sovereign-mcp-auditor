@@ -206,7 +206,13 @@ export function readFileStart(path: string): string {
   const fd = openSync(path, "r");
   try {
     const buffer = Buffer.alloc(MAX_ERROR_FILE_BYTES);
-    const bytes = readSync(fd, buffer, 0, buffer.length, 0);
+    // No position: pipes and other streams that cannot seek (/dev/stdin) are read from where they are.
+    let bytes = 0;
+    while (bytes < buffer.length) {
+      const got = readSync(fd, buffer, bytes, buffer.length - bytes, null);
+      if (got === 0) break;
+      bytes += got;
+    }
     return buffer.toString("utf8", 0, bytes);
   } finally {
     closeSync(fd);
