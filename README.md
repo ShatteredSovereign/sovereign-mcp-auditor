@@ -247,6 +247,14 @@ Traffic is kept in memory only (the most recent 500 calls) and is cleared when t
 - On Windows, a server command that is a `.cmd` or `.bat` launcher (such as `npx`) runs through `cmd.exe`, with each argument quoted and its special characters escaped, as `cross-spawn` does. The proxy reports to the extension over a named pipe there, and over a Unix socket elsewhere.
 - The proxy forwards messages through a Node process, which adds a small delay to each call; no overhead figure is claimed.
 
+## Report a bug or request a feature
+
+Open the Command Palette and run **Sovereign MCP Auditor: Report a Bug or Request a Feature**. It asks a few questions, shows you the draft, and then opens a pre-filled GitHub issue (or copies the text) when you choose. You read it, edit it and submit it from your own GitHub account. The extension sends nothing itself: no telemetry, no server and no token.
+
+From a clone, `node out/cli.js feedback` does the same in the terminal. It asks the questions, or take them as options: `--bug` or `--feature`, `--title`, `--message`, `--error-file <path>` (attach a log), `--out <path>` (save the full text), `--no-open` (print the link only) and `--help`.
+
+Before the draft is shown, home-directory paths, API keys and tokens, e-mail addresses and environment-variable values are removed. That is pattern matching, so it can miss an unusual secret: read the draft before you submit it. The draft does not include any MCP traffic.
+
 ## Development
 
 ```sh

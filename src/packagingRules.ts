@@ -15,6 +15,9 @@ export const REQUIRED_FILES: readonly string[] = [
   "LICENSE",
   "media/icon.png",
   "out/extension.js",
+  // Report a Bug or Request a Feature: the extension drafts the report in-process.
+  "out/feedback.js",
+  "out/reportIssue.js",
   // The source scan runs in a worker thread loaded from its own file.
   "out/scanWorker.js",
   "out/sourceScanner.js",

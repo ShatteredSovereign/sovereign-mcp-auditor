@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Added
+- **Report a Bug or Request a Feature**, a command in the Command Palette and `node out/cli.js feedback` in the terminal. It drafts a bug report or feature request with the extension, editor, Node.js and operating system versions attached and home paths, keys, tokens, e-mail addresses and environment values removed, shows it, and opens a pre-filled GitHub issue for the user to review and submit. It sends nothing itself and attaches no MCP traffic. The issue forms gained a link to it, an optional Node.js field on bug reports and an optional version field on feature requests.
+
 ### Fixed
 - The proxy crashed when the AI tool hung up. Closing the AI tool's end of the proxy's output made the next write fail with EPIPE, which nothing handled, so the proxy died with exit code 1 and an "Unhandled 'error' event" trace. It now treats that as the end of the session: it stops forwarding, ends the server's input as if the AI tool had closed it, stops the server with SIGTERM if it is still running 5 seconds later (SIGKILL 5 seconds after that), and exits with the server's code (`src/proxyExit.js`). A closed stderr no longer crashes it either.
 - The proxy crashed when the server exited while the AI tool was still sending. The next write to the server's closed input failed with EPIPE, which nothing handled, so the proxy died with exit code 1 and an "Unhandled 'error' event" trace instead of passing on the server's code. Writes to a server that has stopped reading are now dropped, and the proxy exits with the server's code (`serverInputWriter` in `src/proxyExit.js`). Found by the end-to-end play test: a server exiting with code 3 under a stream of 1 MB requests crashed the proxy in 5 of 5 runs. Present since 0.1.0.

@@ -36,7 +36,7 @@ function moduleGraph(entry: string): { files: Set<string>; external: Set<string>
 }
 
 describe("CLI isolation", () => {
-  const builtins = new Set(["fs", "path", "os", "crypto", "worker_threads"]);
+  const builtins = new Set(["fs", "path", "os", "crypto", "worker_threads", "child_process", "readline", "stream", "util"]);
 
   it("imports no vscode API and only Node built-ins", () => {
     const { files, external } = moduleGraph(path.join(__dirname, "cli.ts"));

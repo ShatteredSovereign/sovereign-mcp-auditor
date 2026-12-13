@@ -4,7 +4,7 @@ labels: [enhancement]
 body:
   - type: markdown
     attributes:
-      value: 'Requests are welcome. This is a small, solo-maintained project, so there is no promised timeline, and a request that does not fit its scope may be declined with a reason.'
+      value: 'Tip: in VS Code or Cursor, run the command Sovereign MCP Auditor: Report a Bug or Request a Feature, or run `node out/cli.js feedback` from a clone. It drafts this for you, with your home directory, keys and tokens removed, and opens this form pre-filled. Requests are welcome. This is a small, solo-maintained project, so there is no promised timeline, and a request that does not fit its scope may be declined with a reason.'
   - type: textarea
     id: problem
     attributes:
@@ -22,5 +22,12 @@ body:
     id: alternatives
     attributes:
       label: 'What have you tried or considered instead?'
+    validations:
+      required: false
+  - type: input
+    id: version
+    attributes:
+      label: 'Package version or commit'
+      description: 'Optional. From `package.json` or `git rev-parse --short HEAD`.'
     validations:
       required: false

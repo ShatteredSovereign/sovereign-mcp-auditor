@@ -24,6 +24,7 @@ xvfb-run -a npm run test:e2e    # Linux; plain `npm run test:e2e` on Windows and
 | Static analysis | `src/staticRules.ts` (the rules), `src/staticAnalyzer.ts` (the scan), `src/sourceScanner.ts` and `src/scanWorker.ts` (runs it in a worker thread with a deadline), `src/serverAudit.ts` (which file a server runs) |
 | Integrity checks | `src/definitionPins.ts`, `src/definitionLint.ts`, `src/hiddenText.ts`, `src/uiResources.ts`, `src/htmlScan.ts`, `src/argumentScan.ts` |
 | Command-line scan | `src/cli.ts`, `src/cliArgs.ts`, `src/scan.ts`, `src/scanReport.ts` |
+| Report a bug or request a feature | `src/feedback.ts` (redaction, report, link; its field ids must match `.github/ISSUE_TEMPLATE/*.yml`, which a test checks), `src/reportIssue.ts` (the editor command's flow), `src/feedbackCli.ts` and `src/feedbackSystem.ts` (the CLI command) |
 
 Tests sit next to the code as `*.test.ts`; `src/testSupport.ts` has the shared helpers. The end-to-end test is in `test/e2e/`.
 
