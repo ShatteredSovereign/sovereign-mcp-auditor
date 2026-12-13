@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough, Writable } from "node:stream";
 import { afterEach, describe, expect, it } from "vitest";
-import { feedbackMain, openCommand, openInBrowser, realProcess, runGhTool, terminalIo } from "./feedbackSystem";
+import { feedbackMain, openCommand, openInBrowser, readFileStart, realProcess, runGhTool, terminalIo } from "./feedbackSystem";
 import type { FeedbackProcess, SpawnedProcess, SpawnFn } from "./feedbackSystem";
 
 interface Call {
@@ -211,6 +211,28 @@ describe("feedbackMain", () => {
     expect(p.out.text).toContain("trace at ~/app.js");
     expect(readFileSync(outFile, "utf8")).toContain("Tool 1.0");
     expect(calls[0]?.command).toBe("xdg-open");
+  });
+
+  it("reads only the start of a huge attached log, and reports a path that cannot be read", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "feedback-start-"));
+    dirs.push(dir);
+    const big = join(dir, "huge.log");
+    writeFileSync(big, "Z".repeat(900_000) + "TAIL-MARKER");
+    const start = readFileStart(big);
+    expect(start.length).toBe(800_000);
+    expect(start).not.toContain("TAIL-MARKER");
+    const small = join(dir, "small.log");
+    writeFileSync(small, "short log");
+    expect(readFileStart(small)).toBe("short log");
+    expect(() => readFileStart(dir)).toThrow();
+    expect(() => readFileStart(join(dir, "missing.log"))).toThrow();
+    const outFile = join(dir, "report.md");
+    const p = proc(new PassThrough(), fakeSpawn({ code: 0 }).spawn);
+    const code = await feedbackMain(["--bug", "--title", "T", "--message", "M", "--error-file", big, "--out", outFile, "--no-open"], { name: "pkg-x", version: "1" }, "pkg-x", undefined, p.proc);
+    expect(code).toBe(0);
+    const report = readFileSync(outFile, "utf8");
+    expect(report).toContain("Z".repeat(1000));
+    expect(report).not.toContain("TAIL-MARKER");
   });
 
   it("goes through gh with its own spawn", async () => {

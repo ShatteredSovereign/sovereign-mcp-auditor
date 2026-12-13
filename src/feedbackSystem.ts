@@ -7,7 +7,7 @@
  */
 
 import { spawn as nodeSpawn } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { closeSync, openSync, readSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import type { Readable, Writable } from "node:stream";
 import { runFeedback } from "./feedbackCli.js";
@@ -190,6 +190,30 @@ export function realProcess(): FeedbackProcess {
 }
 
 /**
+ * Most bytes read from an attached log: four bytes per character of the 200,000 characters the
+ * report keeps, so a huge log is never loaded whole.
+ */
+const MAX_ERROR_FILE_BYTES = 800_000;
+
+/**
+ * Read the start of a UTF-8 text file, at most {@link MAX_ERROR_FILE_BYTES} bytes.
+ *
+ * @param path - The file to read.
+ * @returns The decoded start of the file.
+ * @throws If the file cannot be opened or read.
+ */
+export function readFileStart(path: string): string {
+  const fd = openSync(path, "r");
+  try {
+    const buffer = Buffer.alloc(MAX_ERROR_FILE_BYTES);
+    const bytes = readSync(fd, buffer, 0, buffer.length, 0);
+    return buffer.toString("utf8", 0, bytes);
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/**
  * Run the feedback command against the real terminal, browser and gh tool.
  *
  * @param argv - Arguments after the word "feedback".
@@ -210,7 +234,7 @@ export async function feedbackMain(
   const runtime: FeedbackRuntime = {
     pkg,
     ...(editor === undefined ? {} : { editor }),
-    readFile: (path) => readFileSync(path, "utf8"),
+    readFile: (path) => readFileStart(path),
     writeFile: (path, text) => {
       writeFileSync(path, text, "utf8");
     },
