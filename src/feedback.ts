@@ -159,7 +159,7 @@ const SECRET_NAME =
   "(?:api[_-]?key|access[_-]?key|secret|token|passw(?:or)?d|pwd|credential|private[_-]?key|authorization|session[_-]?id|signature|cookie)";
 
 const ASSIGNMENT = new RegExp(
-  "(" + SECRET_NAME + "[A-Za-z0-9_.-]{0,40}[\"']?\\s*(?:[:=](?![=>])|={2,3}|=>)\\s*)(\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|[^\\r\\n,;&\"'})]+)",
+  "(" + SECRET_NAME + "[A-Za-z0-9_.-]{0,40}[\"']?\\s*(?:[:=](?![=>])|={2,3}|=>)\\s*)(\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|\x60(?:\\\\.|[^\x60\\\\])*\x60|[^\\r\\n,;&\"'\x60]+)",
   "gi",
 );
 
@@ -257,7 +257,7 @@ const RULES: readonly Rule[] = [
   },
   // A quoted secret whose closing quote is missing: hide the rest rather than guess where it ends.
   {
-    pattern: new RegExp("(" + SECRET_NAME + "[A-Za-z0-9_.-]{0,40}[\"']?\\s*(?:[:=](?![=>])|={2,3}|=>)\\s*)(\"[^\"]*|'[^']*)$", "gi"),
+    pattern: new RegExp("(" + SECRET_NAME + "[A-Za-z0-9_.-]{0,40}[\"']?\\s*(?:[:=](?![=>])|={2,3}|=>)\\s*)(\"[^\"]*|'[^']*|\x60[^\x60]*)$", "gi"),
     replace: redactAssignment,
   },
   { pattern: ASSIGNMENT, replace: redactAssignment },
@@ -298,6 +298,18 @@ function markListHeader(match: string, indent: string, head: string, lead: strin
 /** Temporary marker on a block header whose indented lines must be hidden. */
 const BLOCK_MARK = "\u0000";
 
+/** A "- item" line that is not itself a "- key: value" mapping, which would be a sibling entry. */
+function isListItem(trimmed: string): boolean {
+  return /^-[ \t]+\S/.test(trimmed) && !/^-[ \t]+[^:\s]+:(\s|$)/.test(trimmed);
+}
+
+/** Whether a line continues a YAML list whose items sit at the same indentation as the secret key. */
+function isSameIndentListItem(trimmed: string, indent: number, headerIndent: number | undefined, next: string): boolean {
+  if (indent !== headerIndent) return false;
+  if (isListItem(trimmed)) return true;
+  return trimmed === MARK && isListItem(next.trim());
+}
+
 /** Hide the lines indented under each marked YAML block header, then drop the markers. */
 function redactBlocks(text: string): string {
   if (!text.includes(BLOCK_MARK)) return text;
@@ -317,7 +329,11 @@ function redactBlocks(text: string): string {
   lines.forEach((clean, index) => {
     const marked = markedLines.has(index);
     const indent = clean.length - clean.trimStart().length;
-    if (hideDeeperThan !== undefined && clean.trim() !== "" && indent <= hideDeeperThan) hideDeeperThan = undefined;
+    // A YAML list item may sit at the same indentation as its key. An earlier rule may already have
+    // replaced the first item, dash included, so a line that is only the marker counts as well.
+    const trimmed = clean.trim();
+    const sameIndentItem = isSameIndentListItem(trimmed, indent, hideDeeperThan, lines[index + 1] ?? "");
+    if (hideDeeperThan !== undefined && trimmed !== "" && indent <= hideDeeperThan && !sameIndentItem) hideDeeperThan = undefined;
     if (hideDeeperThan !== undefined) {
       if (clean.trim() !== "" && clean.trim() !== MARK) out.push(clean.slice(0, indent) + MARK);
       else out.push(clean);
@@ -425,7 +441,7 @@ function hasClosingQuote(text: string, quote: string): boolean {
 /** The line on which a multi-line quoted environment value that starts on line start closes, or the last line to hide if it never closes (lines up to a blank line), or start if there is nothing to join. */
 function closingLine(lines: readonly string[], start: number): number {
   const line = lines[start] as string;
-  const open = /^[ \t]*(?:export[ \t]+|set[ \t]+)?[A-Za-z_][A-Za-z0-9_]*=[ \t]*(["'])/.exec(line);
+  const open = /^[ \t]*(?:export[ \t]+|set[ \t]+)?[A-Za-z_][A-Za-z0-9_]*=[ \t]*(["'\x60])/.exec(line);
   const quote = open?.[1];
   if (open === null || quote === undefined || hasClosingQuote(line.slice(open[0].length), quote)) return start;
   for (let j = start + 1; j < lines.length && j - start <= 200; j++) {

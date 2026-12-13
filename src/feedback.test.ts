@@ -217,6 +217,15 @@ describe("redactText: keys and tokens", () => {
     const crlf = String.fromCharCode(13) + String.fromCharCode(10);
     expect(redactText('log A' + crlf + 'B_secretpart end', { env: { my_secret: 'A' + crlf + 'B_secretpart' } })).toBe('log [REDACTED] end');
     expect(redactText('log A' + String.fromCharCode(10) + 'B_secretpart end', { env: { my_secret: 'A' + crlf + 'B_secretpart' } })).toBe('log [REDACTED] end');
+    // Unquoted secrets may contain } or ), and backtick-quoted secrets may span lines.
+    expect(clean('password=abc}def')).toBe('password=[REDACTED]');
+    expect(clean('password: abc)def')).toBe('password: [REDACTED]');
+    expect(clean('apiKey = ' + String.fromCharCode(96) + 'secretpart' + String.fromCharCode(96))).toBe('apiKey = [REDACTED]');
+    expect(clean('const apiKey = ' + String.fromCharCode(96) + 'secret' + String.fromCharCode(10) + 'part2bq' + String.fromCharCode(96) + ';')).not.toContain('part2bq');
+    expect(clean('const apiKey = ' + String.fromCharCode(96) + 'secret' + String.fromCharCode(10) + 'part2bq' + String.fromCharCode(96) + ';')).toContain(';');
+    // YAML list items at the same indentation as the secret key are hidden too, but a sibling entry is kept.
+    expect(clean('passwords:' + String.fromCharCode(10) + '- listsecret1' + String.fromCharCode(10) + '- listsecret2' + String.fromCharCode(10) + '- listsecret3' + String.fromCharCode(10) + 'next: ok')).toBe('passwords:' + String.fromCharCode(10) + '[REDACTED]' + String.fromCharCode(10) + '[REDACTED]' + String.fromCharCode(10) + '[REDACTED]' + String.fromCharCode(10) + 'next: ok');
+    expect(clean('- password:' + String.fromCharCode(10) + '  - listsecret4' + String.fromCharCode(10) + '- name: kept')).toContain('- name: kept');
     // When one environment secret contains another, the longer one is hidden whole.
     expect(redactText('value secret_password end', { env: { A_KEY: 'secret', B_KEY: 'secret_password' } })).toBe('value [REDACTED] end');
     // Windows line ends (CRLF) must not leave the continuation of a multi-line value behind.
