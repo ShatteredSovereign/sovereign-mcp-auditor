@@ -159,7 +159,7 @@ const SECRET_NAME =
   "(?:api[_-]?key|access[_-]?key|secret|token|passw(?:or)?d|pwd|credential|private[_-]?key|authorization|session[_-]?id|signature|cookie)";
 
 const ASSIGNMENT = new RegExp(
-  "(" + SECRET_NAME + "[A-Za-z0-9_.-]{0,40}[\"']?\\s*[:=]\\s*)(\"(?:\\\\.|[^\"\\\\\\r\\n])*\"|'(?:\\\\.|[^'\\\\\\r\\n])*'|[^\\s,;&\"'})\\]]+)",
+  "(" + SECRET_NAME + "[A-Za-z0-9_.-]{0,40}[\"']?\\s*(?:[:=](?!>)|=>)\\s*)(\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|[^\\s,;&\"'})\\]]+)",
   "gi",
 );
 
@@ -245,18 +245,70 @@ const RULES: readonly Rule[] = [
   },
   { pattern: /\b(bearer)[ \t]+([A-Za-z0-9._~+/=-]{8,})/gi, replace: redactBearer },
   { pattern: KNOWN_TOKEN, replace: MARK },
+  // A YAML block value ("password: |") continues on the indented lines below it.
+  {
+    pattern: new RegExp("^([ \\t]*(?:-[ \\t]+)?)([\"']?" + SECRET_NAME + "[A-Za-z0-9_.-]*[\"']?[ \\t]*:[ \\t]*[|>][-+]?[ \\t]*)\\r?$", "gim"),
+    replace: markBlockHeader,
+  },
+  // A quoted secret whose closing quote is missing: hide the rest rather than guess where it ends.
+  {
+    pattern: new RegExp("(" + SECRET_NAME + "[A-Za-z0-9_.-]{0,40}[\"']?\\s*(?:[:=](?!>)|=>)\\s*)(\"[^\"]*|'[^']*)$", "gi"),
+    replace: redactAssignment,
+  },
   { pattern: ASSIGNMENT, replace: redactAssignment },
-  { pattern: /(--?(?:api[_-]?key|access[_-]?key|token|secret|passw(?:or)?d|pwd)[A-Za-z0-9_-]{0,20}[ \t]+)(?!-)("(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|\S+)/gi, replace: redactFlag },
+  { pattern: /(--?(?:api[_-]?key|access[_-]?key|token|secret|passw(?:or)?d|pwd)[A-Za-z0-9_-]{0,20}[ \t]+)(?!-)("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\S+)/gi, replace: redactFlag },
   { pattern: /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g, replace: "[REDACTED:email]" },
   // Home directories: Windows (also escaped or URL-encoded), macOS, Linux.
-  { pattern: /(?:[A-Za-z]:)?[\\/]+(?:Users|home)[\\/]+[^\\/\s"'<>:*?|,;()[\]{}]+/gi, replace: "~" },
-  { pattern: /[A-Za-z]%3A(?:%5C|%2F)+(?:Users|home)(?:%5C|%2F)+[^%\s"'&]+/gi, replace: "~" },
+  { pattern: /(?:[A-Za-z]:)?[\\/]+(?:Users|home)[\\/]+[^\\/\s"'<>:*?|,;()[\]{}]+(?: [^\\/\s"'<>:*?|,;()[\]{}]+(?=[\\/]))*/gi, replace: "~" },
+  { pattern: /(?:[A-Za-z]%3A)?(?:%5C|%2F)+(?:Users|home)(?:%5C|%2F)+[^%\s"'&]+(?:%20[^%\s"'&]+(?=(?:%5C|%2F)))*/gi, replace: "~" },
   { pattern: /(?<![A-Za-z0-9_.-])\/root(?![A-Za-z0-9_.-])/g, replace: "~" },
   { pattern: /(?<![A-Za-z0-9])[0-9a-fA-F]{32,}(?![A-Za-z0-9])/g, replace: "[REDACTED:hex]" },
   { pattern: /(?<![A-Za-z0-9+/_=-])[A-Za-z0-9+/_-]{40,}={0,2}/g, replace: redactLongRun },
   { pattern: /^([ \t]*(?:export[ \t]+|set[ \t]+)?)([A-Z][A-Z0-9_]{2,})=(.*)$/gm, replace: redactEnvLine },
-  { pattern: /(?<![A-Za-z0-9_])([A-Z][A-Z0-9_]{2,}=)("(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|\S*)/g, replace: redactEnvAssignment },
+  { pattern: /(?<![A-Za-z0-9_])([A-Z][A-Z0-9_]{2,}=)("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\S*)/g, replace: redactEnvAssignment },
 ];
+
+/**
+ * Mark the header of a YAML block value that names a secret. The indented lines under it are hidden
+ * by {@link redactBlocks}; the marker is removed again at the end of {@link redactText}.
+ */
+function markBlockHeader(_match: string, indent: string, head: string): string {
+  return indent + BLOCK_MARK + head;
+}
+
+/** Temporary marker on a block header whose indented lines must be hidden. */
+const BLOCK_MARK = "\u0000";
+
+/** Hide the lines indented under each marked YAML block header, then drop the markers. */
+function redactBlocks(text: string): string {
+  if (!text.includes(BLOCK_MARK)) return text;
+  const markedLines = new Set<number>();
+  const lines = text.split("\n").map((line, index) => {
+    const at = line.search(/\S/);
+    const dash = /^(?:-[ \t]+)/.exec(line.slice(Math.max(at, 0)));
+    const spot = Math.max(at, 0) + (dash === null ? 0 : dash[0].length);
+    if (at >= 0 && line.startsWith(BLOCK_MARK, spot)) {
+      markedLines.add(index);
+      return line.slice(0, spot) + line.slice(spot + BLOCK_MARK.length);
+    }
+    return line;
+  });
+  const out: string[] = [];
+  let hideDeeperThan: number | undefined;
+  lines.forEach((clean, index) => {
+    const marked = markedLines.has(index);
+    const indent = clean.length - clean.trimStart().length;
+    if (hideDeeperThan !== undefined && clean.trim() !== "" && indent <= hideDeeperThan) hideDeeperThan = undefined;
+    if (hideDeeperThan !== undefined) {
+      if (clean.trim() !== "" && !clean.includes(MARK)) out.push(clean.slice(0, indent) + MARK);
+      else out.push(clean);
+    } else {
+      out.push(clean);
+    }
+    if (marked) hideDeeperThan = indent;
+  });
+  return out.join("\n");
+}
 
 /** Escape text for use inside a regular expression. */
 function escapeRegExp(text: string): string {
@@ -307,6 +359,7 @@ export function redactText(text: string, options: RedactOptions = {}): string {
   let result = replaceEnvValues(text, env);
   result = replaceHome(result, homeDir);
   for (const rule of RULES) result = result.replace(rule.pattern, rule.replace as Replacer);
+  result = redactBlocks(result);
   return result.length > MAX_INPUT_CHARS ? cut(result, MAX_INPUT_CHARS) : result;
 }
 

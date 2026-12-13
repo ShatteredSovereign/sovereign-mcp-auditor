@@ -126,6 +126,49 @@ describe("redactText: keys and tokens", () => {
     expect(clean("Authorization: [REDACTED]\nCookie: b=2")).toBe("Authorization: [REDACTED]\nCookie: [REDACTED]");
   });
 
+  it("removes the value of a PHP or Ruby arrow assignment", () => {
+    for (const line of ['"password" => "s3cret"', "password => s3cret", "'token' => 's3cret'"]) {
+      const out = clean(line);
+      expect(out).not.toContain("s3cret");
+      expect(out).toContain("=>");
+      expect(clean(out)).toBe(out);
+    }
+  });
+
+  it("removes a quoted secret that spans several lines, and one whose closing quote is missing", () => {
+    const closed = clean('PRIVATE_KEY="line1\nline2s3cret\nline3"\nafter: kept');
+    expect(closed).not.toContain("s3cret");
+    expect(closed).toContain("after: kept");
+    expect(clean(closed)).toBe(closed);
+    const open = clean('password = "unterminated\nstills3cret');
+    expect(open).not.toContain("stills3cret");
+    expect(clean(open)).toBe(open);
+  });
+
+  it("removes the indented lines of a YAML block value that names a secret, and keeps its neighbours", () => {
+    const cases = [
+      "password: |\n  mult1s3cret\n  second line\nnext: ok",
+      "password: >-\n  folded s3cret\n    more\nother: 1",
+      "db:\n  password: |\n    abc\n    def\n  host: kept",
+      "- token: |\n    abc\n    def\n- name: kept",
+      "password: |\n\n  after blank\nend: kept",
+    ];
+    for (const text of cases) {
+      const out = clean(text);
+      expect(out).not.toMatch(/s3cret|abc|def|second line|more|after blank/);
+      expect(out).toMatch(/kept|ok|other: 1|- name: kept/);
+      expect(clean(out)).toBe(out);
+    }
+    expect(clean("password: |\n")).toBe("password: [REDACTED]\n");
+    expect(clean("password: |\n  [REDACTED]\nx: 1")).toBe("password: [REDACTED]\n  [REDACTED]\nx: 1");
+    expect(clean("note: |\n  ordinary\n  text")).toBe("note: |\n  ordinary\n  text");
+  });
+
+  it("leaves a NUL that is not its own marker alone, and removes its marker even when it hides nothing", () => {
+    expect(clean("a\u0000b plain")).toBe("a\u0000b plain");
+    expect(clean("\u0000password: |\n  abc")).toBe("password: [REDACTED]\n  [REDACTED]");
+  });
+
   it("keeps token counts, which are numbers about usage and not secrets", () => {
     expect(clean('usage: {"total_tokens": 50, "max_tokens": "4096"}')).toBe('usage: {"total_tokens": 50, "max_tokens": "4096"}');
     expect(clean("token=123456")).toBe("token=[REDACTED]");
@@ -212,6 +255,22 @@ describe("redactText: people and places", () => {
     expect(clean("at /root/app and /root")).toBe("at ~/app and ~");
     expect(clean("C%3A%5CUsers%5Csomeone%5Cx")).toBe("~%5Cx");
     expect(clean("/rooted/path /usr/root-dir")).toBe("/rooted/path /usr/root-dir");
+  });
+
+  it("replaces home directories whose user name contains a space, when the path continues", () => {
+    expect(clean("C:\\Users\\John Doe\\z")).toBe("~\\z");
+    expect(clean("/home/john doe/z")).toBe("~/z");
+    expect(clean("/Users/a b/c d/e")).toBe("~/c d/e");
+    expect(clean("/home/john doe is here")).toBe("~ doe is here");
+    expect(clean("C:\\Users\\John Doe")).toBe("~ Doe");
+  });
+
+  it("replaces URL-encoded home directories on Linux and macOS, including names with %20", () => {
+    expect(clean("file:%2Fhome%2Falice%2Fx")).toBe("file:~%2Fx");
+    expect(clean("%2FUsers%2Fbob%2Fy")).toBe("~%2Fy");
+    expect(clean("file:%2Fhome%2Fjohn%20doe%2Fx")).toBe("file:~%2Fx");
+    expect(clean("C%3A%5CUsers%5CJohn%20Doe%5Cz")).toBe("~%5Cz");
+    expect(clean("a%20b")).toBe("a%20b");
   });
 
   it("does not turn a longer name into a home directory match", () => {
