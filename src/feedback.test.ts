@@ -102,6 +102,30 @@ describe("redactText: keys and tokens", () => {
     expect(clean("run --password --verbose")).toBe("run --password --verbose");
   });
 
+  it("removes a quoted command-line secret that contains spaces or escaped quotes", () => {
+    for (const line of ['--password "my secret phrase"', "--password 'my secret phrase'", '--token "a b c"', '--password "my\\"secret"']) {
+      const out = clean(line);
+      expect(out).toMatch(/\[REDACTED\]$/);
+      expect(out).not.toMatch(/secret|phrase|b c/);
+      expect(clean(out)).toBe(out);
+    }
+  });
+
+  it("removes a quoted assignment value that contains an escaped quote", () => {
+    for (const line of ['password = "my\\"secret"', "password = 'my\\'secret'", 'TOKEN="a\\"b c"']) {
+      const out = clean(line);
+      expect(out).not.toContain("secret");
+      expect(out).not.toContain("b c");
+      expect(clean(out)).toBe(out);
+    }
+  });
+
+  it("keeps an already redacted credential header that ends the text without a line break", () => {
+    expect(clean("Authorization: [REDACTED]")).toBe("Authorization: [REDACTED]");
+    expect(clean('Cookie: "[REDACTED]"')).toBe("Cookie: [REDACTED]");
+    expect(clean("Authorization: [REDACTED]\nCookie: b=2")).toBe("Authorization: [REDACTED]\nCookie: [REDACTED]");
+  });
+
   it("keeps token counts, which are numbers about usage and not secrets", () => {
     expect(clean('usage: {"total_tokens": 50, "max_tokens": "4096"}')).toBe('usage: {"total_tokens": 50, "max_tokens": "4096"}');
     expect(clean("token=123456")).toBe("token=[REDACTED]");
@@ -247,6 +271,15 @@ describe("redactText: robustness", () => {
     expect(Date.now() - started).toBeLessThan(15_000);
   });
 
+  it("redacts a secret that the length limit would otherwise cut in half", () => {
+    const value = "Zq9EnvSecretValue123";
+    const out = redactText("x".repeat(199_990) + " " + value + " tail", { env: { MY_SECRET: value }, homeDir: "/home/nobody" });
+    expect(out.length).toBeLessThanOrEqual(200_000);
+    expect(out).not.toContain("Zq9Env");
+    const cutToken = clean("y".repeat(199_990) + " sk-" + "Ab3".repeat(10) + " tail");
+    expect(cutToken).not.toContain("sk-Ab3");
+  });
+
   it("cuts very long input", () => {
     expect(clean("x".repeat(250_000)).length).toBe(200_000);
   });
@@ -372,6 +405,16 @@ describe("feedbackUrl", () => {
     expect(link.body).toContain("Z".repeat(20_000) + "tail");
   });
 
+  it("keeps the link within the limit when sections are CJK or emoji, which grow when encoded", () => {
+    for (const ch of ["\u6f22", "\u{1F600}", '"']) {
+      const wide = buildFeedbackReport({ ...input, description: ch.repeat(3_000), steps: ch.repeat(3_000), expected: ch.repeat(3_000), error: ch.repeat(3_000) }, ctx);
+      const link = feedbackUrl(wide);
+      expect(link.truncated).toBe(true);
+      expect(link.url.length).toBeLessThanOrEqual(6000);
+      expect(feedbackUrl(wide, { maxLength: 3000 }).url.length).toBeLessThanOrEqual(3000);
+    }
+  });
+
   it("never splits an emoji when shortening", () => {
     const emoji = buildFeedbackReport({ ...input, error: "😀".repeat(8_000) }, ctx);
     const logs = new URL(feedbackUrl(emoji).url).searchParams.get("logs") ?? "";
@@ -386,7 +429,9 @@ describe("feedbackUrl", () => {
     expect(small.url.length).toBeLessThan(feedbackUrl(wordy).url.length);
     const tiny = feedbackUrl(wordy, { maxLength: 10 });
     expect(tiny.url.startsWith("https://github.com/")).toBe(true);
-    expect(feedbackUrl(report, { maxLength: 10 }).truncated).toBe(false);
+    // Even a short report is shortened when the limit is impossibly small, and the link is still returned.
+    expect(tiny.truncated).toBe(true);
+    expect(feedbackUrl(report, { maxLength: 10 }).url.length).toBeLessThan(feedbackUrl(report).url.length);
   });
 });
 

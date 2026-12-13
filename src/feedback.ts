@@ -120,7 +120,6 @@ const MAX_TITLE_CHARS = 120;
 const DEFAULT_OWNER = "ShatteredSovereign";
 const DEFAULT_MAX_URL = 6000;
 const TRUNCATION_NOTE = "\n[shortened to fit the link]";
-const MIN_FIELD_CHARS = 200;
 
 const TEMPLATES: Readonly<Record<FeedbackKind, string>> = {
   bug: "bug_report.yml",
@@ -160,7 +159,7 @@ const SECRET_NAME =
   "(?:api[_-]?key|access[_-]?key|secret|token|passw(?:or)?d|pwd|credential|private[_-]?key|authorization|session[_-]?id|signature|cookie)";
 
 const ASSIGNMENT = new RegExp(
-  "(" + SECRET_NAME + "[A-Za-z0-9_.-]{0,40}[\"']?\\s*[:=]\\s*)(\"[^\"\\r\\n]*\"|'[^'\\r\\n]*'|[^\\s,;&\"'})\\]]+)",
+  "(" + SECRET_NAME + "[A-Za-z0-9_.-]{0,40}[\"']?\\s*[:=]\\s*)(\"(?:\\\\.|[^\"\\\\\\r\\n])*\"|'(?:\\\\.|[^'\\\\\\r\\n])*'|[^\\s,;&\"'})\\]]+)",
   "gi",
 );
 
@@ -222,6 +221,15 @@ function redactFlag(match: string, head: string, value: string): string {
   return alreadyRedacted(value) ? match : head + MARK;
 }
 
+/**
+ * Hide everything after a credential header name, to the end of the line. A value cut off by the
+ * length limit has lost its line end, so then the value itself decides whether it was already hidden.
+ */
+function redactHeader(match: string, name: string, sep: string, lineEnd: string): string {
+  const hidden = lineEnd === "" ? alreadyRedacted(match.slice(name.length + sep.length).replace(/^["']?/, "")) : lineEnd === MARK;
+  return hidden ? match : name + sep + MARK + lineEnd;
+}
+
 const RULES: readonly Rule[] = [
   // Terminal colour codes only add noise to a pasted error.
   // eslint-disable-next-line no-control-regex
@@ -232,13 +240,13 @@ const RULES: readonly Rule[] = [
   },
   { pattern: /:\/\/[^\s/@]+@/g, replace: "://" + MARK + "@" },
   {
-    pattern: /\b(authorization|proxy-authorization|x-api-key|api-key|x-auth-token|set-cookie|cookie)(["']?\s*[:=]\s*)["']?[^\r\n]*/gi,
-    replace: (_match: string, name: string, sep: string): string => name + sep + MARK,
+    pattern: /\b(authorization|proxy-authorization|x-api-key|api-key|x-auth-token|set-cookie|cookie)(["']?\s*[:=]\s*)["']?[^\r\n]*(\r?\n|$)/gi,
+    replace: redactHeader,
   },
   { pattern: /\b(bearer)[ \t]+([A-Za-z0-9._~+/=-]{8,})/gi, replace: redactBearer },
   { pattern: KNOWN_TOKEN, replace: MARK },
   { pattern: ASSIGNMENT, replace: redactAssignment },
-  { pattern: /(--?(?:api[_-]?key|access[_-]?key|token|secret|passw(?:or)?d|pwd)[A-Za-z0-9_-]{0,20}[ \t]+)(?!-)(\S+)/gi, replace: redactFlag },
+  { pattern: /(--?(?:api[_-]?key|access[_-]?key|token|secret|passw(?:or)?d|pwd)[A-Za-z0-9_-]{0,20}[ \t]+)(?!-)("(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|\S+)/gi, replace: redactFlag },
   { pattern: /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g, replace: "[REDACTED:email]" },
   // Home directories: Windows (also escaped or URL-encoded), macOS, Linux.
   { pattern: /(?:[A-Za-z]:)?[\\/]+(?:Users|home)[\\/]+[^\\/\s"'<>:*?|,;()[\]{}]+/gi, replace: "~" },
@@ -247,7 +255,7 @@ const RULES: readonly Rule[] = [
   { pattern: /(?<![A-Za-z0-9])[0-9a-fA-F]{32,}(?![A-Za-z0-9])/g, replace: "[REDACTED:hex]" },
   { pattern: /(?<![A-Za-z0-9+/_=-])[A-Za-z0-9+/_-]{40,}={0,2}/g, replace: redactLongRun },
   { pattern: /^([ \t]*(?:export[ \t]+|set[ \t]+)?)([A-Z][A-Z0-9_]{2,})=(.*)$/gm, replace: redactEnvLine },
-  { pattern: /(?<![A-Za-z0-9_])([A-Z][A-Z0-9_]{2,}=)("[^"\r\n]*"|'[^'\r\n]*'|\S*)/g, replace: redactEnvAssignment },
+  { pattern: /(?<![A-Za-z0-9_])([A-Z][A-Z0-9_]{2,}=)("(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|\S*)/g, replace: redactEnvAssignment },
 ];
 
 /** Escape text for use inside a regular expression. */
@@ -295,11 +303,11 @@ function replaceEnvValues(text: string, env: Readonly<Record<string, string | un
 export function redactText(text: string, options: RedactOptions = {}): string {
   const env = options.env ?? process.env;
   const homeDir = options.homeDir ?? homedir();
-  let result = text.length > MAX_INPUT_CHARS ? text.slice(0, MAX_INPUT_CHARS) : text;
-  result = replaceEnvValues(result, env);
+  // Redact first and cut afterwards: a cut made first could split a secret so that no rule matches it.
+  let result = replaceEnvValues(text, env);
   result = replaceHome(result, homeDir);
   for (const rule of RULES) result = result.replace(rule.pattern, rule.replace as Replacer);
-  return result;
+  return result.length > MAX_INPUT_CHARS ? cut(result, MAX_INPUT_CHARS) : result;
 }
 
 /** Message and stack of an Error, or the text as given. */
@@ -397,20 +405,32 @@ function buildUrl(report: FeedbackReport, fields: readonly FeedbackField[]): str
   return "https://github.com/" + report.owner + "/" + report.repo + "/issues/new?" + query;
 }
 
-/** Shorten the longest section by a fifth, keeping the start. Returns false when nothing can be shortened. */
+/** Encoded length of a value inside the link. */
+function encodedLength(value: string): number {
+  return encodeURIComponent(value).length;
+}
+
+/**
+ * Shorten the section that takes the most room in the link by a fifth, keeping the start.
+ * Returns false when nothing can be shortened. A section is never replaced by something
+ * that takes more room, so the loop that calls this always ends.
+ */
 function shortenLongest(fields: FeedbackField[]): boolean {
   let longest = -1;
-  let size = MIN_FIELD_CHARS;
+  let size = 0;
   fields.forEach((field, index) => {
-    if (field.value.length > size) {
-      size = field.value.length;
+    const base = field.value.endsWith(TRUNCATION_NOTE) ? field.value.slice(0, -TRUNCATION_NOTE.length) : field.value;
+    const encoded = encodedLength(field.value);
+    if (base.length > 0 && encoded > size && encoded > encodedLength(TRUNCATION_NOTE)) {
+      size = encoded;
       longest = index;
     }
   });
   const field = fields[longest];
   if (field === undefined) return false;
-  const base = field.value.replace(TRUNCATION_NOTE, "");
-  fields[longest] = { ...field, value: cut(base, Math.floor(base.length * 0.8)) + TRUNCATION_NOTE };
+  const base = field.value.endsWith(TRUNCATION_NOTE) ? field.value.slice(0, -TRUNCATION_NOTE.length) : field.value;
+  const shorter = cut(base, Math.floor(base.length * 0.8)) + TRUNCATION_NOTE;
+  fields[longest] = { ...field, value: encodedLength(shorter) < encodedLength(field.value) ? shorter : TRUNCATION_NOTE };
   return true;
 }
 

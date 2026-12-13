@@ -7,8 +7,8 @@
  */
 
 import { parseArgs } from "node:util";
-import { buildFeedbackReport, detectContext, feedbackUrl } from "./feedback";
-import type { FeedbackContext, FeedbackInput, FeedbackKind, FeedbackLink, FeedbackReport } from "./feedback";
+import { buildFeedbackReport, detectContext, feedbackUrl } from "./feedback.js";
+import type { FeedbackContext, FeedbackInput, FeedbackKind, FeedbackLink, FeedbackReport } from "./feedback.js";
 
 /** Where the command reads answers from and writes to. */
 export interface FeedbackIo {
@@ -53,7 +53,6 @@ export const FEEDBACK_OK = 0;
 /** Exit code: the command could not run, for example because of a bad option. */
 export const FEEDBACK_USAGE_ERROR = 2;
 
-const MAX_ERROR_FILE_CHARS = 200_000;
 
 const OPTIONS = {
   bug: { type: "boolean" },
@@ -142,7 +141,7 @@ function readError(flags: Flags, runtime: FeedbackRuntime): Outcome<string | und
   if (flags.error !== undefined) parts.push(flags.error);
   if (flags["error-file"] !== undefined) {
     try {
-      parts.push(runtime.readFile(flags["error-file"]).slice(0, MAX_ERROR_FILE_CHARS));
+      parts.push(runtime.readFile(flags["error-file"]));
     } catch {
       return { problem: "Could not read the file given to --error-file: " + flags["error-file"] };
     }
