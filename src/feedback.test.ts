@@ -201,6 +201,22 @@ describe("redactText: keys and tokens", () => {
     // A color code inside a secret or a home path does not let it slip past redaction.
     expect(redactText('su' + String.fromCharCode(27) + '[31mpersecretvalue123', { env: { API_KEY: 'supersecretvalue123' } })).toBe('[REDACTED]');
     expect(clean(String.fromCharCode(27) + '[31m/ho' + String.fromCharCode(27) + '[0mme/jane/x')).toBe('~/x');
+    // A YAML list under a secret key is hidden, including later items.
+    expect(clean('password:' + String.fromCharCode(10) + '  - listsecret1' + String.fromCharCode(10) + '  - listsecret2' + String.fromCharCode(10) + 'next: ok')).toBe('password:' + String.fromCharCode(10) + '  [REDACTED]' + String.fromCharCode(10) + '  [REDACTED]' + String.fromCharCode(10) + 'next: ok');
+    expect(clean('password:' + String.fromCharCode(10) + 'next: ok')).toBe('password:' + String.fromCharCode(10) + '[REDACTED]');
+    expect(clean('password:' + String.fromCharCode(10) + '  child: ok')).toBe('password:' + String.fromCharCode(10) + '  [REDACTED]');
+    expect(clean('password:')).toBe('password:');
+    expect(clean('note:' + String.fromCharCode(10) + '  - ordinary')).toBe('note:' + String.fromCharCode(10) + '  - ordinary');
+    expect(clean('- password:' + String.fromCharCode(10) + '  - listsecret3' + String.fromCharCode(10) + '- name: kept')).toBe('- password:' + String.fromCharCode(10) + '  [REDACTED]' + String.fromCharCode(10) + '- name: kept');
+    expect(clean('db:' + String.fromCharCode(10) + '    password:' + String.fromCharCode(10) + '  - less_indented')).toBe('db:' + String.fromCharCode(10) + '    password:' + String.fromCharCode(10) + '  [REDACTED]');
+    // A home directory user name with several spaced words is hidden whole when a separator follows.
+    const bs2 = String.fromCharCode(92);
+    expect(clean('C:' + bs2 + 'Users' + bs2 + 'John Doe Smith' + bs2 + 'file')).toBe('~' + bs2 + 'file');
+    expect(clean('C%3A%5CUsers%5CJohn%20Doe%20Smith%5Cfile')).toBe('~%5Cfile');
+    // An environment secret whose own value has Windows line ends is still hidden.
+    const crlf = String.fromCharCode(13) + String.fromCharCode(10);
+    expect(redactText('log A' + crlf + 'B_secretpart end', { env: { my_secret: 'A' + crlf + 'B_secretpart' } })).toBe('log [REDACTED] end');
+    expect(redactText('log A' + String.fromCharCode(10) + 'B_secretpart end', { env: { my_secret: 'A' + crlf + 'B_secretpart' } })).toBe('log [REDACTED] end');
     // When one environment secret contains another, the longer one is hidden whole.
     expect(redactText('value secret_password end', { env: { A_KEY: 'secret', B_KEY: 'secret_password' } })).toBe('value [REDACTED] end');
     // Windows line ends (CRLF) must not leave the continuation of a multi-line value behind.

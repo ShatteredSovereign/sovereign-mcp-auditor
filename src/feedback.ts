@@ -250,6 +250,11 @@ const RULES: readonly Rule[] = [
     pattern: new RegExp("^([ \\t]*(?:-[ \\t]+)?)([\"']?" + SECRET_NAME + "[A-Za-z0-9_.-]*[\"']?[ \\t]*:[ \\t]*[|>][-+]?[ \\t]*)\\r?$", "gim"),
     replace: markBlockHeader,
   },
+  // A secret key followed by a YAML list of values.
+  {
+    pattern: new RegExp("^([ \\t]*(?:-[ \\t]+)?)([\"']?" + SECRET_NAME + "[A-Za-z0-9_.-]*[\"']?[ \\t]*:)([ \\t]*)(\\r?)$", "gim"),
+    replace: markListHeader,
+  },
   // A quoted secret whose closing quote is missing: hide the rest rather than guess where it ends.
   {
     pattern: new RegExp("(" + SECRET_NAME + "[A-Za-z0-9_.-]{0,40}[\"']?\\s*(?:[:=](?![=>])|={2,3}|=>)\\s*)(\"[^\"]*|'[^']*)$", "gi"),
@@ -259,8 +264,8 @@ const RULES: readonly Rule[] = [
   { pattern: /(--?(?:api[_-]?key|access[_-]?key|token|secret|passw(?:or)?d|pwd)[A-Za-z0-9_-]{0,20}[ \t]+)(?!-)("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\S+)/gi, replace: redactFlag },
   { pattern: /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g, replace: "[REDACTED:email]" },
   // Home directories: Windows (also escaped or URL-encoded), macOS, Linux.
-  { pattern: /(?:[A-Za-z]:)?[\\/]+(?:Users|home)[\\/]+[^\\/\s"'<>:*?|,;()[\]{}]+(?: [^\\/\s"'<>:*?|,;()[\]{}]+(?=[\\/]))*( [^\s\\/"'<>:*?|,;()[\]{}]+)?/gi, replace: redactHome },
-  { pattern: /(?:[A-Za-z]%3A)?(?:%5C|%2F)+(?:Users|home)(?:%5C|%2F)+[^%\s"'&]+(?:%20[^%\s"'&]+(?=(?:%5C|%2F)))*(%20[^%\s"'&]+)?/gi, replace: redactEncodedHome },
+  { pattern: /(?:[A-Za-z]:)?[\\/]+(?:Users|home)[\\/]+[^\\/\s"'<>:*?|,;()[\]{}]+(?: [^\\/\s"'<>:*?|,;()[\]{}]+(?=(?: [^\\/\s"'<>:*?|,;()[\]{}]+)*[\\/]))*( [^\s\\/"'<>:*?|,;()[\]{}]+)?/gi, replace: redactHome },
+  { pattern: /(?:[A-Za-z]%3A)?(?:%5C|%2F)+(?:Users|home)(?:%5C|%2F)+[^%\s"'&]+(?:%20[^%\s"'&]+(?=(?:%20[^%\s"'&]+)*(?:%5C|%2F)))*(%20[^%\s"'&]+)?/gi, replace: redactEncodedHome },
   { pattern: /(?<![A-Za-z0-9_.-])\/root(?![A-Za-z0-9_.-])/g, replace: "~" },
   // Known token shapes are hidden after the assignment rules, so a token followed by more secret text on the same value is hidden whole.
   { pattern: KNOWN_TOKEN, replace: MARK },
@@ -276,6 +281,18 @@ const RULES: readonly Rule[] = [
  */
 function markBlockHeader(_match: string, indent: string, head: string): string {
   return indent + BLOCK_MARK + head;
+}
+
+/** Mark a secret key whose value is a YAML list on the following lines ("password:" then "- item"). */
+function markListHeader(match: string, indent: string, head: string, lead: string, dash: string, ...rest: unknown[]): string {
+  const offset = rest[0] as number;
+  const whole = rest[1] as string;
+  const next = whole.indexOf("\n", offset + match.length);
+  if (next === -1) return match;
+  const following = whole.slice(next + 1).split(String.fromCharCode(10))[0] as string;
+  const item = /^([ \t]*)-[ \t]+\S/.exec(following);
+  if (item === null || (item[1] as string).length < indent.length) return match;
+  return indent + BLOCK_MARK + head + lead + dash;
 }
 
 /** Temporary marker on a block header whose indented lines must be hidden. */
@@ -350,8 +367,9 @@ function replaceEnvValues(text: string, env: Readonly<Record<string, string | un
   let result = text;
   // Longest first, so a secret that contains another secret is hidden whole.
   const secrets = Object.entries(env)
-    .filter(([name, value]) => value !== undefined && value.length >= 6 && ENV_NAME_SECRET.test(name) && name !== "PWD")
-    .map(([, value]) => value as string)
+    .filter(([name, value]) => value !== undefined && ENV_NAME_SECRET.test(name) && name !== "PWD")
+    .map(([, value]) => (value as string).replace(/\r\n?/g, "\n"))
+    .filter((value) => value.length >= 6)
     .filter((value) => !/^\d+$/.test(value) && !/^(?:true|false)$/i.test(value))
     .sort((a, b) => b.length - a.length);
   for (const value of secrets) result = result.split(value).join(MARK);
@@ -362,8 +380,9 @@ function replaceEnvValues(text: string, env: Readonly<Record<string, string | un
 function replaceMultilineEnvValues(text: string, env: Readonly<Record<string, string | undefined>>): string {
   let result = text;
   const secrets = Object.entries(env)
-    .filter(([name, value]) => value !== undefined && value.includes("\n") && ENV_NAME_SECRET.test(name) && name !== "PWD")
-    .map(([, value]) => value as string)
+    .filter(([name, value]) => value !== undefined && ENV_NAME_SECRET.test(name) && name !== "PWD")
+    .map(([, value]) => (value as string).replace(/\r\n?/g, "\n"))
+    .filter((value) => value.includes("\n"))
     .sort((a, b) => b.length - a.length);
   for (const value of secrets) result = result.split(value).join(MARK);
   return result;
