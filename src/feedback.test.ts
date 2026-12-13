@@ -187,6 +187,22 @@ describe("redactText: keys and tokens", () => {
     expect(clean('DATA="line1\ns3cret_line2"\nNEXT=1')).toBe("DATA=[REDACTED]\nNEXT=1");
     expect(clean("DATA='line1\ns3cret2'\nafter")).toBe("DATA=[REDACTED]\nafter");
     expect(clean('DATA="closed"\nnext line')).toBe("DATA=[REDACTED]\nnext line");
+    // A value that an earlier rule partly hid is still hidden to its end.
+    expect(clean('password = sk-' + 'proj-' + 'FAKEFAKEFAKEFAKEFAKEFAKE1234!tail_secret')).toBe('password = [REDACTED]');
+    expect(clean('password: |' + String.fromCharCode(10) + '  sk-' + 'proj-' + 'FAKEFAKEFAKEFAKEFAKEFAKE1234 tail secret' + String.fromCharCode(10) + 'next: kept')).toBe('password: [REDACTED]' + String.fromCharCode(10) + '  [REDACTED]' + String.fromCharCode(10) + 'next: kept');
+    // An escaped quote does not end a multi-line environment value.
+    const bs = String.fromCharCode(92);
+    expect(clean('CUSTOM_DATA=' + String.fromCharCode(34) + 'line1' + bs + String.fromCharCode(34) + String.fromCharCode(10) + 'secret_line2' + String.fromCharCode(34))).not.toContain('secret_line2');
+    // A known environment value that spans lines is hidden before its lines are joined.
+    const multi = redactText('some_var=' + String.fromCharCode(34) + 'A' + String.fromCharCode(10) + 'B_secretpart' + String.fromCharCode(34), { env: { my_secret: 'A' + String.fromCharCode(10) + 'B_secretpart' } });
+    expect(multi).not.toContain('B_secretpart');
+    const two = redactText('x C' + String.fromCharCode(10) + 'D_secondpart y E' + String.fromCharCode(10) + 'F_thirdpart', { env: { first_secret: 'C' + String.fromCharCode(10) + 'D_secondpart', second_secret: 'E' + String.fromCharCode(10) + 'F_thirdpart' } });
+    expect(two).toBe('x [REDACTED] y [REDACTED]');
+    // A color code inside a secret or a home path does not let it slip past redaction.
+    expect(redactText('su' + String.fromCharCode(27) + '[31mpersecretvalue123', { env: { API_KEY: 'supersecretvalue123' } })).toBe('[REDACTED]');
+    expect(clean(String.fromCharCode(27) + '[31m/ho' + String.fromCharCode(27) + '[0mme/jane/x')).toBe('~/x');
+    // When one environment secret contains another, the longer one is hidden whole.
+    expect(redactText('value secret_password end', { env: { A_KEY: 'secret', B_KEY: 'secret_password' } })).toBe('value [REDACTED] end');
     // Windows line ends (CRLF) must not leave the continuation of a multi-line value behind.
     expect(clean('MY_AUTH="line1\r\ns3cret_line2"\r\nnext')).toBe("MY_AUTH=[REDACTED]\nnext");
     expect(clean('password="s3cret\r\nmore s3cret"\r\nafter')).not.toContain("s3cret");

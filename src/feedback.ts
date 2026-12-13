@@ -159,7 +159,7 @@ const SECRET_NAME =
   "(?:api[_-]?key|access[_-]?key|secret|token|passw(?:or)?d|pwd|credential|private[_-]?key|authorization|session[_-]?id|signature|cookie)";
 
 const ASSIGNMENT = new RegExp(
-  "(" + SECRET_NAME + "[A-Za-z0-9_.-]{0,40}[\"']?\\s*(?:[:=](?![=>])|={2,3}|=>)\\s*)(\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|[^\\r\\n,;&\"'})\\]]+)",
+  "(" + SECRET_NAME + "[A-Za-z0-9_.-]{0,40}[\"']?\\s*(?:[:=](?![=>])|={2,3}|=>)\\s*)(\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|[^\\r\\n,;&\"'})]+)",
   "gi",
 );
 
@@ -173,7 +173,8 @@ function isPlainValue(value: string): boolean {
 
 /** Keep a replacement that has already happened, so redacting twice changes nothing. */
 function alreadyRedacted(value: string): boolean {
-  return value.startsWith("[REDACTED");
+  // Only a value that is nothing but an earlier marker counts, so "[REDACTED]!rest" is still hidden.
+  return /^\[REDACTED(?::[a-z-]+)?\]$/.test(value.trim());
 }
 
 /** Shannon entropy of a string, in bits per character. */
@@ -244,7 +245,6 @@ const RULES: readonly Rule[] = [
     replace: redactHeader,
   },
   { pattern: /\b(bearer)[ \t]+([A-Za-z0-9._~+/=-]{8,})/gi, replace: redactBearer },
-  { pattern: KNOWN_TOKEN, replace: MARK },
   // A YAML block value ("password: |") continues on the indented lines below it.
   {
     pattern: new RegExp("^([ \\t]*(?:-[ \\t]+)?)([\"']?" + SECRET_NAME + "[A-Za-z0-9_.-]*[\"']?[ \\t]*:[ \\t]*[|>][-+]?[ \\t]*)\\r?$", "gim"),
@@ -262,6 +262,8 @@ const RULES: readonly Rule[] = [
   { pattern: /(?:[A-Za-z]:)?[\\/]+(?:Users|home)[\\/]+[^\\/\s"'<>:*?|,;()[\]{}]+(?: [^\\/\s"'<>:*?|,;()[\]{}]+(?=[\\/]))*( [^\s\\/"'<>:*?|,;()[\]{}]+)?/gi, replace: redactHome },
   { pattern: /(?:[A-Za-z]%3A)?(?:%5C|%2F)+(?:Users|home)(?:%5C|%2F)+[^%\s"'&]+(?:%20[^%\s"'&]+(?=(?:%5C|%2F)))*(%20[^%\s"'&]+)?/gi, replace: redactEncodedHome },
   { pattern: /(?<![A-Za-z0-9_.-])\/root(?![A-Za-z0-9_.-])/g, replace: "~" },
+  // Known token shapes are hidden after the assignment rules, so a token followed by more secret text on the same value is hidden whole.
+  { pattern: KNOWN_TOKEN, replace: MARK },
   { pattern: /(?<![A-Za-z0-9])[0-9a-fA-F]{32,}(?![A-Za-z0-9])/g, replace: "[REDACTED:hex]" },
   { pattern: /(?<![A-Za-z0-9+/_=-])[A-Za-z0-9+/_-]{40,}={0,2}/g, replace: redactLongRun },
   { pattern: /^([ \t]*(?:export[ \t]+|set[ \t]+)?)([A-Z][A-Z0-9_]{2,})=(.*)$/gm, replace: redactEnvLine },
@@ -300,7 +302,7 @@ function redactBlocks(text: string): string {
     const indent = clean.length - clean.trimStart().length;
     if (hideDeeperThan !== undefined && clean.trim() !== "" && indent <= hideDeeperThan) hideDeeperThan = undefined;
     if (hideDeeperThan !== undefined) {
-      if (clean.trim() !== "" && !clean.includes(MARK)) out.push(clean.slice(0, indent) + MARK);
+      if (clean.trim() !== "" && clean.trim() !== MARK) out.push(clean.slice(0, indent) + MARK);
       else out.push(clean);
     } else {
       out.push(clean);
@@ -346,11 +348,24 @@ function replaceHome(text: string, homeDir: string): string {
 /** Replace every occurrence of the value of each secret-looking environment variable. */
 function replaceEnvValues(text: string, env: Readonly<Record<string, string | undefined>>): string {
   let result = text;
-  for (const [name, value] of Object.entries(env)) {
-    if (value === undefined || value.length < 6 || !ENV_NAME_SECRET.test(name) || name === "PWD") continue;
-    if (/^\d+$/.test(value) || /^(?:true|false)$/i.test(value)) continue;
-    result = result.split(value).join(MARK);
-  }
+  // Longest first, so a secret that contains another secret is hidden whole.
+  const secrets = Object.entries(env)
+    .filter(([name, value]) => value !== undefined && value.length >= 6 && ENV_NAME_SECRET.test(name) && name !== "PWD")
+    .map(([, value]) => value as string)
+    .filter((value) => !/^\d+$/.test(value) && !/^(?:true|false)$/i.test(value))
+    .sort((a, b) => b.length - a.length);
+  for (const value of secrets) result = result.split(value).join(MARK);
+  return result;
+}
+
+/** Hide known environment values that span lines, before those lines are joined with spaces. */
+function replaceMultilineEnvValues(text: string, env: Readonly<Record<string, string | undefined>>): string {
+  let result = text;
+  const secrets = Object.entries(env)
+    .filter(([name, value]) => value !== undefined && value.includes("\n") && ENV_NAME_SECRET.test(name) && name !== "PWD")
+    .map(([, value]) => value as string)
+    .sort((a, b) => b.length - a.length);
+  for (const value of secrets) result = result.split(value).join(MARK);
   return result;
 }
 
@@ -377,14 +392,25 @@ function lastLineBeforeBlank(lines: readonly string[], start: number): number {
   return j;
 }
 
+/** Whether text holds a closing quote that is not escaped by a backslash. */
+function hasClosingQuote(text: string, quote: string): boolean {
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] !== quote) continue;
+    let backslashes = 0;
+    for (let k = i - 1; k >= 0 && text[k] === "\\"; k--) backslashes++;
+    if (backslashes % 2 === 0) return true;
+  }
+  return false;
+}
+
 /** The line on which a multi-line quoted environment value that starts on line start closes, or the last line to hide if it never closes (lines up to a blank line), or start if there is nothing to join. */
 function closingLine(lines: readonly string[], start: number): number {
   const line = lines[start] as string;
   const open = /^[ \t]*(?:export[ \t]+|set[ \t]+)?[A-Za-z_][A-Za-z0-9_]*=[ \t]*(["'])/.exec(line);
   const quote = open?.[1];
-  if (open === null || quote === undefined || line.slice(open[0].length).includes(quote)) return start;
+  if (open === null || quote === undefined || hasClosingQuote(line.slice(open[0].length), quote)) return start;
   for (let j = start + 1; j < lines.length && j - start <= 200; j++) {
-    if ((lines[j] as string).includes(quote)) return j;
+    if (hasClosingQuote(lines[j] as string, quote)) return j;
   }
   // Never closed: hide the lines that follow until a blank line, the end, or the same limit.
   return lastLineBeforeBlank(lines, start);
@@ -406,7 +432,10 @@ export function redactText(text: string, options: RedactOptions = {}): string {
   const homeDir = options.homeDir ?? homedir();
   // Redact first and cut afterwards: a cut made first could split a secret so that no rule matches it.
   // Windows line ends become plain newlines first, so a multi-line value is joined and hidden as one piece.
-  let result = replaceEnvValues(joinMultilineEnvValues(text.replace(/\r\n?/g, "\n")), env);
+  // Terminal color codes are removed first: a code inside a secret or home path would hide it from the rules.
+  // eslint-disable-next-line no-control-regex
+  const normalized = text.replace(/\u001b\[[0-9;?]*[A-Za-z]/g, "").replace(/\r\n?/g, "\n");
+  let result = replaceEnvValues(joinMultilineEnvValues(replaceMultilineEnvValues(normalized, env)), env);
   result = replaceHome(result, homeDir);
   for (const rule of RULES) result = result.replace(rule.pattern, rule.replace as Replacer);
   result = redactBlocks(result);
