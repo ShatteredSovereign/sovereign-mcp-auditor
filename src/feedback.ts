@@ -405,7 +405,8 @@ export function redactText(text: string, options: RedactOptions = {}): string {
   const env = options.env ?? process.env;
   const homeDir = options.homeDir ?? homedir();
   // Redact first and cut afterwards: a cut made first could split a secret so that no rule matches it.
-  let result = replaceEnvValues(joinMultilineEnvValues(text), env);
+  // Windows line ends become plain newlines first, so a multi-line value is joined and hidden as one piece.
+  let result = replaceEnvValues(joinMultilineEnvValues(text.replace(/\r\n?/g, "\n")), env);
   result = replaceHome(result, homeDir);
   for (const rule of RULES) result = result.replace(rule.pattern, rule.replace as Replacer);
   result = redactBlocks(result);

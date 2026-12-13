@@ -187,6 +187,9 @@ describe("redactText: keys and tokens", () => {
     expect(clean('DATA="line1\ns3cret_line2"\nNEXT=1')).toBe("DATA=[REDACTED]\nNEXT=1");
     expect(clean("DATA='line1\ns3cret2'\nafter")).toBe("DATA=[REDACTED]\nafter");
     expect(clean('DATA="closed"\nnext line')).toBe("DATA=[REDACTED]\nnext line");
+    // Windows line ends (CRLF) must not leave the continuation of a multi-line value behind.
+    expect(clean('MY_AUTH="line1\r\ns3cret_line2"\r\nnext')).toBe("MY_AUTH=[REDACTED]\nnext");
+    expect(clean('password="s3cret\r\nmore s3cret"\r\nafter')).not.toContain("s3cret");
     expect(clean('NODE_ENV="a\nb"')).toBe('NODE_ENV="a b"');
     const unclosed = clean('DATA="line1\ns3cret continues\nmore s3cret\n\nafter blank');
     expect(unclosed).not.toContain("s3cret");
