@@ -8,32 +8,55 @@ A traffic inspector for [Model Context Protocol](https://modelcontextprotocol.io
 
 **Free and open source (MIT).**
 
+![Sovereign MCP Auditor demo: a live MCP call log with latency and error badges per server, a tool-definition change warning with a side-by-side diff showing an injected instruction, and a source scan report flagging shell execution and an outbound network call](docs/demo.gif)
+
+*The calls in this demo are scripted sample traffic fed to the real inspector panel. The scan report is the analyzer's actual output for a small sample server with a shell call and an outbound request.*
+
 ## Install
 
-Install the extension from this repository. Each [GitHub Release](https://github.com/ShatteredSovereign/sovereign-mcp-auditor/releases) has the `.vsix` that CI built for that tag, so you can download it and skip to step 2. To build it yourself instead:
+You need VS Code 1.85+ or Cursor. Each [GitHub Release](https://github.com/ShatteredSovereign/sovereign-mcp-auditor/releases) has the `.vsix` that CI built for that tag.
 
-You need git, [Node.js](https://nodejs.org) 22.13 or newer (the lint, test and packaging tools need it; CI runs Node 22 and 24), and VS Code 1.85+ or Cursor. `npm ci` installs the pinned packaging tool (`@vscode/vsce`), so nothing is downloaded at packaging time.
+### Option 1: install the latest release
 
-1. Clone the repository, install dependencies, and build the `.vsix`:
+Download the `.vsix` with the [GitHub CLI](https://cli.github.com) (or with `curl`, replacing `0.1.6` with the version on the Releases page):
 
-   ```sh
-   git clone https://github.com/ShatteredSovereign/sovereign-mcp-auditor.git
-   cd sovereign-mcp-auditor
-   npm ci
-   npm run package
-   ```
+```sh
+gh release download --repo ShatteredSovereign/sovereign-mcp-auditor --pattern '*.vsix'
+# or, without gh:
+curl -LO https://github.com/ShatteredSovereign/sovereign-mcp-auditor/releases/download/v0.1.6/sovereign-mcp-auditor-0.1.6.vsix
+```
 
-   This compiles the extension and writes `sovereign-mcp-auditor-<version>.vsix` in the folder. The version is the one in `package.json` (currently 0.1.6), so the file is `sovereign-mcp-auditor-0.1.6.vsix`.
+Install it from the same folder:
 
-2. Install that file from a terminal:
+```sh
+# Cursor
+cursor --install-extension sovereign-mcp-auditor-0.1.6.vsix
 
-   ```sh
-   code --install-extension sovereign-mcp-auditor-0.1.6.vsix
-   ```
+# VS Code
+code --install-extension sovereign-mcp-auditor-0.1.6.vsix
+```
 
-   In Cursor, use `cursor --install-extension sovereign-mcp-auditor-0.1.6.vsix` instead. You can also open the Command Palette and run **Extensions: Install from VSIX…**, then pick the file.
-3. Run **Sovereign MCP Auditor: Enable Monitoring** from the Command Palette, or open the MCP Auditor view in the activity bar and click **Enable Monitoring**.
-4. Restart the MCP servers (or your AI tool) so they relaunch through the auditor. Calls appear in the view as they happen; **Sovereign MCP Auditor: Open Traffic Inspector** opens the same view in an editor tab.
+Use the real file name if the release is newer. If the `cursor` or `code` command is not found, run **Extensions: Install from VSIX…** from the Command Palette and pick the file, or use the **Shell Command: Install … command in PATH** entry to add the command.
+
+### Option 2: build it from source
+
+You need git and [Node.js](https://nodejs.org) 22.13 or newer (the lint, test and packaging tools need it; CI runs Node 22 and 24). `npm ci` installs the pinned packaging tool (`@vscode/vsce`), so nothing is downloaded at packaging time.
+
+```sh
+git clone https://github.com/ShatteredSovereign/sovereign-mcp-auditor.git
+cd sovereign-mcp-auditor
+npm ci
+npm run package
+cursor --install-extension sovereign-mcp-auditor-*.vsix   # or: code --install-extension ...
+```
+
+`npm run package` compiles the extension and writes `sovereign-mcp-auditor-<version>.vsix` in the folder. The version is the one in `package.json` (currently 0.1.6).
+
+### Turn it on
+
+1. Run **Sovereign MCP Auditor: Enable Monitoring** from the Command Palette, or open the MCP Auditor view in the activity bar and click **Enable Monitoring**. It lists each config file it will rewrite and asks first.
+2. Restart the MCP servers (or your AI tool) so they relaunch through the auditor. Calls appear in the view as they happen; **Sovereign MCP Auditor: Open Traffic Inspector** opens the same view in an editor tab.
+3. To undo it, run **Sovereign MCP Auditor: Disable Monitoring (Restore Config)**.
 
 ## Command-line scan
 
