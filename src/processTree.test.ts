@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from "child_process";
 import { afterEach, describe, expect, it } from "vitest";
-import { descendantsOf, listProcesses, parsePidPairs, parseProcStat } from "./processTree";
+import { descendantsOf, listProcesses, parsePidPairs, parseProcStat, PROCESS_LIST_TIMEOUT_MS, type ExecText } from "./processTree";
 
 describe("process table parsing", () => {
   it("reads ps / PowerShell pid-ppid pairs and ignores other lines", () => {
@@ -33,6 +33,39 @@ describe("descendantsOf", () => {
   });
 });
 
+describe("listProcesses timeouts", () => {
+  it("gives Windows PowerShell a budget well above the 5 s Unix tools get, since its cold start alone can pass 5 s", async () => {
+    const calls: { file: string; args: readonly string[]; timeoutMs: number }[] = [];
+    const exec: ExecText = async (file, args, timeoutMs) => {
+      calls.push({ file, args, timeoutMs });
+      return "4 0\r\n8 4\r\n";
+    };
+    await expect(listProcesses("win32", exec)).resolves.toEqual([{ pid: 4, ppid: 0 }, { pid: 8, ppid: 4 }]);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].file).toBe("powershell.exe");
+    expect(calls[0].args.slice(0, 3)).toEqual(["-NoProfile", "-NonInteractive", "-Command"]);
+    expect(calls[0].timeoutMs).toBe(PROCESS_LIST_TIMEOUT_MS.win32);
+    expect(PROCESS_LIST_TIMEOUT_MS.win32).toBeGreaterThanOrEqual(20_000);
+    expect(PROCESS_LIST_TIMEOUT_MS.win32).toBeLessThanOrEqual(60_000); // still finite: a stuck PowerShell must be killed
+  });
+
+  it("keeps the short budget for ps on macOS and other Unix", async () => {
+    let seen = 0;
+    await listProcesses("darwin", async (_file, _args, timeoutMs) => {
+      seen = timeoutMs;
+      return "1 0\n";
+    });
+    expect(seen).toBe(PROCESS_LIST_TIMEOUT_MS.default);
+  });
+
+  it("still rejects when the tool fails or times out, so callers can fall back instead of trusting an empty table", async () => {
+    const timedOut: ExecText = async () => {
+      throw new Error("Command failed: killed after timeout");
+    };
+    await expect(listProcesses("win32", timedOut)).rejects.toThrow(/timeout/);
+  });
+});
+
 describe("listProcesses on this machine", () => {
   const started: ChildProcess[] = [];
   afterEach(() => {
@@ -54,5 +87,5 @@ describe("listProcesses on this machine", () => {
     } finally {
       process.kill(childPid);
     }
-  }, 20000);
+  }, 45000); // above the 30 s Windows read budget, so a slow cold start fails with its own error, not a test timeout
 });
