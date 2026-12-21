@@ -9,7 +9,7 @@
 
 import * as fs from "fs";
 import * as path from "path";
-import { languageFor, stripComments, type SourceLanguage } from "./sourceStripper";
+import { languageFor, stripSource, type SourceLanguage } from "./sourceStripper";
 import { COMBINATION_LINE_SPAN, COMBINATION_RULES, DANGER_PATTERNS } from "./staticRules";
 
 export interface StaticFinding {
@@ -83,7 +83,7 @@ export function scanText(content: string, language: SourceLanguage, filePath?: s
  */
 export function scanSource(content: string, language: SourceLanguage, filePath?: string, budgetMs = FILE_SCAN_BUDGET_MS): TextScan {
   const deadline = performance.now() + budgetMs;
-  const code = stripComments(content, language);
+  const { code, codeWithoutStrings } = stripSource(content, language);
   const lines = content.split("\n");
   const lineOf = lineFinder(code);
   const findings: StaticFinding[] = [];
@@ -103,8 +103,10 @@ export function scanSource(content: string, language: SourceLanguage, filePath?:
     const pattern = new RegExp(check.pattern.source, check.pattern.flags.includes("g") ? check.pattern.flags : check.pattern.flags + "g");
     let kept = 0;
     let matches = 0;
-    for (const match of code.matchAll(pattern)) {
+    const target = check.ignoreStrings ? codeWithoutStrings : code;
+    for (const match of target.matchAll(pattern)) {
       if (++matches % 256 === 0 && performance.now() > deadline) return { findings: combine(findings, filePath), complete: false };
+      if (check.validate && !check.validate(match)) continue;
       const before = findings.length;
       add({ severity: check.severity, category: check.category, description: check.description, line: lineOf(match.index ?? 0) });
       if (findings.length > before && ++kept >= MAX_FINDINGS_PER_RULE) break;
