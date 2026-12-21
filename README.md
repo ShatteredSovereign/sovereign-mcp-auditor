@@ -8,7 +8,7 @@ A traffic inspector for [Model Context Protocol](https://modelcontextprotocol.io
 
 **Free and open source (MIT).**
 
-![Sovereign MCP Auditor demo: a live MCP call log with latency and error badges per server, a tool-definition change warning with a side-by-side diff showing an injected instruction, and a source scan report flagging shell execution and an outbound network call](docs/demo.gif)
+![Sovereign MCP Auditor demo: a live MCP call log with latency and error badges per server, a tool-definition change warning with a side-by-side diff showing an injected instruction, and a source scan report flagging shell execution and an outbound network call](https://raw.githubusercontent.com/ShatteredSovereign/sovereign-mcp-auditor/main/docs/demo.gif)
 
 *The calls in this demo are scripted sample traffic fed to the real inspector panel. The scan report is the analyzer's actual output for a small sample server with a shell call and an outbound request.*
 
@@ -18,22 +18,22 @@ You need VS Code 1.85+ or Cursor. Each [GitHub Release](https://github.com/Shatt
 
 ### Option 1: install the latest release
 
-Download the `.vsix` with the [GitHub CLI](https://cli.github.com) (or with `curl`, replacing `0.1.6` with the version on the Releases page):
+Download the `.vsix` with the [GitHub CLI](https://cli.github.com) (or with `curl`, replacing `0.1.7` with the version on the Releases page):
 
 ```sh
 gh release download --repo ShatteredSovereign/sovereign-mcp-auditor --pattern '*.vsix'
 # or, without gh:
-curl -LO https://github.com/ShatteredSovereign/sovereign-mcp-auditor/releases/download/v0.1.6/sovereign-mcp-auditor-0.1.6.vsix
+curl -LO https://github.com/ShatteredSovereign/sovereign-mcp-auditor/releases/download/v0.1.7/sovereign-mcp-auditor-0.1.7.vsix
 ```
 
 Install it from the same folder:
 
 ```sh
 # Cursor
-cursor --install-extension sovereign-mcp-auditor-0.1.6.vsix
+cursor --install-extension sovereign-mcp-auditor-0.1.7.vsix
 
 # VS Code
-code --install-extension sovereign-mcp-auditor-0.1.6.vsix
+code --install-extension sovereign-mcp-auditor-0.1.7.vsix
 ```
 
 Use the real file name if the release is newer. If the `cursor` or `code` command is not found, run **Extensions: Install from VSIX…** from the Command Palette and pick the file, or use the **Shell Command: Install … command in PATH** entry to add the command.
@@ -50,7 +50,7 @@ npm run package
 cursor --install-extension sovereign-mcp-auditor-*.vsix   # or: code --install-extension ...
 ```
 
-`npm run package` compiles the extension and writes `sovereign-mcp-auditor-<version>.vsix` in the folder. The version is the one in `package.json` (currently 0.1.6).
+`npm run package` compiles the extension and writes `sovereign-mcp-auditor-<version>.vsix` in the folder. The version is the one in `package.json` (currently 0.1.7).
 
 ### Turn it on
 

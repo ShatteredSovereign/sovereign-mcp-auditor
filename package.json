@@ -2,10 +2,14 @@
   "name": "sovereign-mcp-auditor",
   "displayName": "Sovereign MCP Auditor",
   "description": "See what your AI tools do over MCP: a traffic inspector, error detection and latency monitoring for your MCP servers.",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "publisher": "TylerTolbert",
   "license": "MIT",
   "icon": "media/icon.png",
+  "galleryBanner": {
+    "color": "#0d1117",
+    "theme": "dark"
+  },
   "engines": {
     "vscode": "^1.85.0",
     "node": ">=22.13.0"
