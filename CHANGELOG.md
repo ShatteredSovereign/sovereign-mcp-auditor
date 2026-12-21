@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.1.8 (2026-12-21)
+
+This release removes three sources of false positives in the static analyzer, found by scanning 30 popular MCP servers, and adds the scan's report to the repository.
+
+Install from the `.vsix` attached to the GitHub Release, or build it from a clone (see README). Nothing is published to npm.
+
+### Fixed
+- `privilege-escalation` no longer fires on `sudo` in docstrings, install hints and other string text. Code-level privilege APIs are matched separately from command-execution contexts (#27). On the 30-server scan, 13 findings (all `sudo apt install` text in one server) dropped to 0.
+- `hardcoded-credential` no longer flags environment variable names, HTTP header names, error codes or flags. A new value-entropy filter (`src/valueEntropy.ts`) decides whether a string looks like a secret, token patterns now cover `phc_`, `AIza`, `sk_live_` and `github_pat_`, and a PEM boundary bug is fixed (#27).
+- `dynamic-code` no longer fires on words inside string literals. A single-pass source stripper (`src/sourceStripper.ts`) blanks string bodies but keeps JavaScript `${...}` and Python f-string `{...}` expressions scannable. Bare Python `compile()` calls are now detected (#27).
+- Known limits, pinned in tests: split string concatenation (`"su" + "do"`) and computed property access (`globalThis[k]`) can still evade these rules.
+
+### Added
+- The 30-server MCP audit report, results, demo GIF and portable repro scripts in `docs/audits/2026-12-21-30-server-scan/`, with a before and after table for the v0.1.7 to v0.1.8 rule changes (65 critical and 159 high findings, down from 78 and 162).
+- Marketplace and Open VSX badges and a link to the audit report in the README.
+- 45 new tests (767 in total).
+
 ## 0.1.7 (2026-12-20)
 
 This release adds a demo GIF and a shorter install quickstart to the README, fixes egress monitoring on slow Windows machines, updates development tooling, and prepares the package listing for the VS Code Marketplace and Open VSX.

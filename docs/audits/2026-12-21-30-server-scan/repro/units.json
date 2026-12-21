@@ -1,0 +1,182 @@
+[
+ {
+  "name": "filesystem",
+  "dir": "servers",
+  "src": "src/filesystem",
+  "repo": "modelcontextprotocol/servers"
+ },
+ {
+  "name": "fetch",
+  "dir": "servers",
+  "src": "src/fetch",
+  "repo": "modelcontextprotocol/servers"
+ },
+ {
+  "name": "git",
+  "dir": "servers",
+  "src": "src/git",
+  "repo": "modelcontextprotocol/servers"
+ },
+ {
+  "name": "memory",
+  "dir": "servers",
+  "src": "src/memory",
+  "repo": "modelcontextprotocol/servers"
+ },
+ {
+  "name": "sequentialthinking",
+  "dir": "servers",
+  "src": "src/sequentialthinking",
+  "repo": "modelcontextprotocol/servers"
+ },
+ {
+  "name": "time",
+  "dir": "servers",
+  "src": "src/time",
+  "repo": "modelcontextprotocol/servers"
+ },
+ {
+  "name": "everything",
+  "dir": "servers",
+  "src": "src/everything",
+  "repo": "modelcontextprotocol/servers"
+ },
+ {
+  "name": "github (archived)",
+  "dir": "servers-archived",
+  "src": "src/github",
+  "repo": "modelcontextprotocol/servers-archived"
+ },
+ {
+  "name": "postgres (archived)",
+  "dir": "servers-archived",
+  "src": "src/postgres",
+  "repo": "modelcontextprotocol/servers-archived"
+ },
+ {
+  "name": "puppeteer (archived)",
+  "dir": "servers-archived",
+  "src": "src/puppeteer",
+  "repo": "modelcontextprotocol/servers-archived"
+ },
+ {
+  "name": "sqlite (archived)",
+  "dir": "servers-archived",
+  "src": "src/sqlite",
+  "repo": "modelcontextprotocol/servers-archived"
+ },
+ {
+  "name": "slack (archived)",
+  "dir": "servers-archived",
+  "src": "src/slack",
+  "repo": "modelcontextprotocol/servers-archived"
+ },
+ {
+  "name": "mcp-playwright (ExecuteAutomation)",
+  "dir": "mcp-playwright",
+  "src": "src",
+  "repo": "executeautomation/mcp-playwright"
+ },
+ {
+  "name": "context7",
+  "dir": "context7",
+  "src": "packages/mcp/src",
+  "repo": "upstash/context7"
+ },
+ {
+  "name": "brave-search-mcp-server",
+  "dir": "brave-search-mcp-server",
+  "src": "src",
+  "repo": "brave/brave-search-mcp-server"
+ },
+ {
+  "name": "github-mcp-server",
+  "dir": "github-mcp-server",
+  "src": ".",
+  "repo": "github/github-mcp-server"
+ },
+ {
+  "name": "chrome-devtools-mcp",
+  "dir": "chrome-devtools-mcp",
+  "src": "src",
+  "repo": "ChromeDevTools/chrome-devtools-mcp"
+ },
+ {
+  "name": "firecrawl-mcp-server",
+  "dir": "firecrawl-mcp-server",
+  "src": "src",
+  "repo": "firecrawl/firecrawl-mcp-server"
+ },
+ {
+  "name": "notion-mcp-server",
+  "dir": "notion-mcp-server",
+  "src": "src",
+  "repo": "makenotion/notion-mcp-server"
+ },
+ {
+  "name": "supabase-mcp",
+  "dir": "mcp",
+  "src": "packages/mcp-server-supabase/src",
+  "repo": "supabase/mcp"
+ },
+ {
+  "name": "DesktopCommanderMCP",
+  "dir": "DesktopCommanderMCP",
+  "src": "src",
+  "repo": "wonderwhy-er/DesktopCommanderMCP"
+ },
+ {
+  "name": "Figma-Context-MCP",
+  "dir": "Figma-Context-MCP",
+  "src": "src",
+  "repo": "GLips/Figma-Context-MCP"
+ },
+ {
+  "name": "serena",
+  "dir": "serena",
+  "src": "src",
+  "repo": "oraios/serena"
+ },
+ {
+  "name": "mcp-server-docker",
+  "dir": "mcp-server-docker",
+  "src": "src",
+  "repo": "ckreiling/mcp-server-docker"
+ },
+ {
+  "name": "exa-mcp-server",
+  "dir": "exa-mcp-server",
+  "src": "src",
+  "repo": "exa-labs/exa-mcp-server"
+ },
+ {
+  "name": "mongodb-mcp-server",
+  "dir": "mongodb-mcp-server",
+  "src": "packages",
+  "repo": "mongodb-js/mongodb-mcp-server"
+ },
+ {
+  "name": "terraform-mcp-server",
+  "dir": "terraform-mcp-server",
+  "src": ".",
+  "repo": "hashicorp/terraform-mcp-server"
+ },
+ {
+  "name": "mcp-server-kubernetes",
+  "dir": "mcp-server-kubernetes",
+  "src": "src",
+  "repo": "Flux159/mcp-server-kubernetes"
+ },
+ {
+  "name": "mcp-for-blender (blender-mcp)",
+  "dir": "mcp-for-blender",
+  "src": ".",
+  "repo": "ahujasid/mcp-for-blender"
+ },
+ {
+  "name": "browser-tools-mcp",
+  "dir": "browser-tools-mcp",
+  "src": ".",
+  "repo": "AgentDeskAI/browser-tools-mcp"
+ }
+]
