@@ -62,22 +62,45 @@ function readLinuxTable(): ProcessRow[] {
   return rows;
 }
 
-function run(file: string, args: readonly string[]): Promise<string> {
-  return new Promise((resolve, reject) => {
-    execFile(file, args, { timeout: 5000, windowsHide: true, maxBuffer: 8 * 1024 * 1024 }, (err, stdout) => {
+/**
+ * How long one process-table read may take before it is killed.
+ *
+ * Unix tools (ps) answer in milliseconds, so 5 s only ever catches a hang.
+ * Get-CimInstance Win32_Process is different: PowerShell has to start and
+ * load the CIM/WMI provider, which on a cold or loaded machine (a fresh GitHub
+ * Actions Windows runner, a laptop just out of sleep) can take longer than 5 s
+ * even though nothing is wrong. Killing it then silently drops every
+ * grandchild from the egress monitor, so Windows gets a much larger budget. It
+ * is still finite: a truly stuck PowerShell is killed, and the monitor's
+ * single-flight guard means a slow read never stacks up polls.
+ */
+export const PROCESS_LIST_TIMEOUT_MS: Readonly<Record<"win32" | "default", number>> = { win32: 30_000, default: 5_000 };
+
+/** Runs a program and resolves with its stdout; rejects on a non-zero exit, a missing tool or a timeout. */
+export type ExecText = (file: string, args: readonly string[], timeoutMs: number) => Promise<string>;
+
+const execText: ExecText = (file, args, timeoutMs) =>
+  new Promise((resolve, reject) => {
+    execFile(file, args, { timeout: timeoutMs, windowsHide: true, maxBuffer: 8 * 1024 * 1024 }, (err, stdout) => {
       if (err) reject(err);
       else resolve(stdout);
     });
   });
-}
 
 const WINDOWS_QUERY = "Get-CimInstance Win32_Process | ForEach-Object { '{0} {1}' -f $_.ProcessId, $_.ParentProcessId }";
 
-/** Read the whole process table. Rejects when the platform's tool is missing or fails. */
-export async function listProcesses(platform: NodeJS.Platform = process.platform): Promise<ProcessRow[]> {
+/**
+ * Read the whole process table. Rejects when the platform's tool is missing,
+ * fails or times out. exec is injectable so tests can check the command and
+ * its timeout without a slow machine.
+ */
+export async function listProcesses(platform: NodeJS.Platform = process.platform, exec: ExecText = execText): Promise<ProcessRow[]> {
   if (platform === "linux") return readLinuxTable();
-  if (platform === "win32") return parsePidPairs(await run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", WINDOWS_QUERY]));
-  return parsePidPairs(await run("ps", ["-A", "-o", "pid=,ppid="]));
+  if (platform === "win32") {
+    const args = ["-NoProfile", "-NonInteractive", "-Command", WINDOWS_QUERY];
+    return parsePidPairs(await exec("powershell.exe", args, PROCESS_LIST_TIMEOUT_MS.win32));
+  }
+  return parsePidPairs(await exec("ps", ["-A", "-o", "pid=,ppid="], PROCESS_LIST_TIMEOUT_MS.default));
 }
 
 /**
