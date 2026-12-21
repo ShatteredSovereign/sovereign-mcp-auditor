@@ -1,5 +1,7 @@
 # Sovereign MCP Auditor
 
+[![VS Code Marketplace](https://vsmarketplacebadges.dev/version-short/TylerTolbert.sovereign-mcp-auditor.svg)](https://marketplace.visualstudio.com/items?itemName=TylerTolbert.sovereign-mcp-auditor) [![Open VSX](https://img.shields.io/open-vsx/v/TylerTolbert/sovereign-mcp-auditor?label=Open%20VSX)](https://open-vsx.org/extension/TylerTolbert/sovereign-mcp-auditor)
+
 **See what your AI tools are doing with MCP.**
 
 Built by Tyler Tolbert · Infinite Systems LLC
@@ -7,6 +9,9 @@ Built by Tyler Tolbert · Infinite Systems LLC
 A traffic inspector for [Model Context Protocol](https://modelcontextprotocol.io) servers. It logs every call between your AI tool and each MCP server it launches, shows latency and errors per server, and can scan server source code and watch for unexpected network connections. Traffic monitoring works with Cursor, VS Code (including GitHub Copilot's MCP servers, which live in VS Code's config) and Claude Desktop. A read-only [command-line scan](#command-line-scan) also reads the MCP configs of Claude Code, Windsurf, Devin, OpenClaw and Hermes Agent and statically scans their servers. See [Supported harnesses](#supported-harnesses).
 
 **Free and open source (MIT).**
+
+**Audit report:** [We scanned 30 popular public MCP servers with this scanner](docs/audits/2026-12-21-30-server-scan/report.md) (Dec 21, 2026).
+The report, the raw `results.json` and the scripts to reproduce it are in [docs/audits/2026-12-21-30-server-scan](docs/audits/2026-12-21-30-server-scan).
 
 ![Sovereign MCP Auditor demo: a live MCP call log with latency and error badges per server, a tool-definition change warning with a side-by-side diff showing an injected instruction, and a source scan report flagging shell execution and an outbound network call](https://raw.githubusercontent.com/ShatteredSovereign/sovereign-mcp-auditor/main/docs/demo.gif)
 
@@ -18,22 +23,22 @@ You need VS Code 1.85+ or Cursor. Each [GitHub Release](https://github.com/Shatt
 
 ### Option 1: install the latest release
 
-Download the `.vsix` with the [GitHub CLI](https://cli.github.com) (or with `curl`, replacing `0.1.7` with the version on the Releases page):
+Download the `.vsix` with the [GitHub CLI](https://cli.github.com) (or with `curl`, replacing `0.1.8` with the version on the Releases page):
 
 ```sh
 gh release download --repo ShatteredSovereign/sovereign-mcp-auditor --pattern '*.vsix'
 # or, without gh:
-curl -LO https://github.com/ShatteredSovereign/sovereign-mcp-auditor/releases/download/v0.1.7/sovereign-mcp-auditor-0.1.7.vsix
+curl -LO https://github.com/ShatteredSovereign/sovereign-mcp-auditor/releases/download/v0.1.8/sovereign-mcp-auditor-0.1.8.vsix
 ```
 
 Install it from the same folder:
 
 ```sh
 # Cursor
-cursor --install-extension sovereign-mcp-auditor-0.1.7.vsix
+cursor --install-extension sovereign-mcp-auditor-0.1.8.vsix
 
 # VS Code
-code --install-extension sovereign-mcp-auditor-0.1.7.vsix
+code --install-extension sovereign-mcp-auditor-0.1.8.vsix
 ```
 
 Use the real file name if the release is newer. If the `cursor` or `code` command is not found, run **Extensions: Install from VSIX…** from the Command Palette and pick the file, or use the **Shell Command: Install … command in PATH** entry to add the command.
@@ -50,7 +55,7 @@ npm run package
 cursor --install-extension sovereign-mcp-auditor-*.vsix   # or: code --install-extension ...
 ```
 
-`npm run package` compiles the extension and writes `sovereign-mcp-auditor-<version>.vsix` in the folder. The version is the one in `package.json` (currently 0.1.7).
+`npm run package` compiles the extension and writes `sovereign-mcp-auditor-<version>.vsix` in the folder. The version is the one in `package.json` (currently 0.1.8).
 
 ### Turn it on
 

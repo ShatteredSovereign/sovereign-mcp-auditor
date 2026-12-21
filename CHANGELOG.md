@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.1.8 (2026-12-21)
+
+This release removes false positives from three static-analysis rules and publishes the 30-server audit that found them. Reading the source lines behind the first scan of 30 popular public MCP servers turned up 23 false positives, and these rules no longer raise them.
+
+Install from the `.vsix` attached to the GitHub Release, or build it from a clone (see README). Nothing is published to npm.
+
+### Fixed
+- `privilege-escalation`: code-level privilege APIs are now checked separately from command-execution contexts, so `sudo apt install` in a docstring or an error hint no longer reports a critical finding. Real `sudo`, `su`, `pkexec`, `chmod +s` and `setuid` in execution contexts are still reported. (13 false positives in the audit, all in one server.)
+- `hardcoded-credential`: values are now checked for entropy and shape (`src/valueEntropy.ts`), so environment variable names, HTTP header names, error codes and command-line flags are no longer reported as credentials. More token formats are recognised (`phc_`, `AIza`, `sk_live_`, `github_pat_`), and a bug in matching the boundary of a PEM private key block is fixed. (6 false positives in the audit.)
+- `dynamic-code`: string bodies are blanked in a single pass (`src/sourceStripper.ts`) while `${...}` in JavaScript and `{...}` in Python f-strings stay scannable, so the word `eval` or `exec` inside a string literal no longer reports. A bare Python `compile()` call is now detected. (4 false positives in the audit.)
+- Known limit, pinned in tests: a keyword split across a string concatenation (`"su" + "do"`) and a computed lookup such as `globalThis[k]` can still evade these rules, as with any static pattern matching.
+
+### Added
+- The 30-server audit: [report](docs/audits/2026-12-21-30-server-scan/report.md), the raw `results.json` and the scripts to reproduce it (`docs/audits/2026-12-21-30-server-scan/`). Third-party key values are redacted in the data. Across the 30 servers, production-code findings fell from 78 critical / 162 high to 65 critical / 159 high after the fixes above.
+- VS Code Marketplace and Open VSX badges and a link to the audit report in the README.
+
 ## 0.1.7 (2026-12-20)
 
 This release adds a demo GIF and a shorter install quickstart to the README, fixes egress monitoring on slow Windows machines, updates development tooling, and prepares the package listing for the VS Code Marketplace and Open VSX.
