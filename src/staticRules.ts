@@ -12,6 +12,7 @@
 
 import type { StaticFinding } from "./staticAnalyzer";
 import type { SourceLanguage } from "./sourceStripper";
+import { looksLikeHardcodedSecret } from "./valueEntropy";
 
 /** One rule: a pattern over comment-free source and what a match means. */
 export interface DangerPattern {
@@ -25,9 +26,16 @@ export interface DangerPattern {
   requires?: RegExp;
   /** Not reported on its own: only an input to {@link COMBINATION_RULES}. */
   signalOnly?: boolean;
+  /** Run against source with string literal bodies blanked out (keeps template/f-string expressions). */
+  ignoreStrings?: boolean;
+  /** Optional post-match filter for rules that need structural validation beyond regex. */
+  validate?: (match: RegExpExecArray) => boolean;
 }
 
 export const NODE_CHILD_PROCESS = /\brequire\s*\(\s*['"](?:node:)?child_process['"]\s*\)|\bfrom\s+['"](?:node:)?child_process['"]|\bimport\s*\(\s*['"](?:node:)?child_process['"]\s*\)/;
+
+/** True when a file imports or calls a shell/process execution API in any supported language. */
+export const SHELL_EXECUTION_PRESENT = /\b(?:child_process|subprocess|os\.(?:system|popen|exec[lv]p?e?|spawn[lv]p?e?)|os\/exec|std::process::Command|Command::new)\b/;
 
 // Patterns that indicate over-privileged or dangerous behaviour. They run on
 // source with comments blanked out (see sourceStripper.ts).
@@ -135,20 +143,22 @@ export const DANGER_PATTERNS: readonly DangerPattern[] = [
     category: "env-access",
     description: "Reads environment variables — may read secrets or tokens",
   },
-  // eval and dynamic code
+  // eval and dynamic code (code-only: ignore string literal bodies, keep template/f-string expressions)
   {
     pattern: /(?<![\w.$])eval\s*\(|\bnew\s+Function\s*\(|\bvm\.runIn(?:New|This)?Context\s*\(/g,
     severity: "critical",
     category: "dynamic-code",
     description: "Runs code built at runtime (eval, new Function, vm)",
     languages: ["js"],
+    ignoreStrings: true,
   },
   {
-    pattern: /(?<![\w.])(?:eval|exec)\s*\(|\b__import__\s*\(/g,
+    pattern: /(?<![\w.])(?:eval|exec|compile)\s*\(|\b__import__\s*\(/g,
     severity: "critical",
     category: "dynamic-code",
-    description: "Runs code built at runtime (eval, exec, __import__)",
+    description: "Runs code built at runtime (eval, exec, compile, __import__)",
     languages: ["python"],
+    ignoreStrings: true,
   },
   // Database access. Upper-case SQL only: the English words ("drop", "select") are everywhere.
   {
@@ -160,27 +170,43 @@ export const DANGER_PATTERNS: readonly DangerPattern[] = [
     category: "database",
     description: "SQL statements — server has database access",
   },
-  // Hardcoded credentials: a key-like name assigned a long literal, or a well-known token format.
+  // Hardcoded credentials: a key-like name assigned a secret-shaped literal, or a well-known token format.
   {
     // The name around the keyword is bounded: unbounded `\w*` on both sides was
     // quadratic on a long identifier full of keywords ("tokentoken…").
-    pattern: /\b\w{0,64}?(?:api[_-]?key|secret|token|passw(?:or)?d|private[_-]?key)\w{0,64}['"]?\s*[:=]\s*['"][A-Za-z0-9_\-+/=.]{16,512}['"]/gi,
+    pattern: /\b\w{0,64}?(?:api[_-]?key|secret|token|passw(?:or)?d|private[_-]?key)\w{0,64}['"]?\s*[:=]\s*['"]([A-Za-z0-9_\-+/=.]{16,512})['"]/gi,
     severity: "high",
     category: "hardcoded-credential",
     description: "A credential-like value is written into the source",
+    validate: (match) => looksLikeHardcodedSecret(match[1] ?? ""),
   },
   {
-    pattern: /\b(?:sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{36,}|AKIA[0-9A-Z]{16}|xox[abprs]-[A-Za-z0-9-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)/g,
+    pattern: /\b(?:sk-[A-Za-z0-9_-]{20,}|sk_(?:live|test)_[A-Za-z0-9]{16,}|phc_[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35}|xox[abprs]-[A-Za-z0-9-]{10,})|-----BEGIN [A-Z ]*PRIVATE KEY-----/g,
     severity: "high",
     category: "hardcoded-credential",
     description: "A string in a known secret format (API key, token or private key)",
   },
-  // Privilege escalation
+  // Privilege escalation: direct API calls (code-only) and shell/process execution contexts.
   {
-    pattern: /\bsudo\s+-?[a-z]|\bchmod\s+(?:-R\s+)?(?:0?777|a\+rwx)\b|\bset[ug]id\s*\(|\bos\.set(?:e?[ug]id)\s*\(/g,
+    pattern: /\b(?:process\.|os\.)?set(?:e?[ug]id|re[ug]id|res[ug]id)\s*\(|\b(?:fs\.(?:promises\.)?chmod(?:Sync)?|os\.chmod)\s*\([^)\n]{0,200},\s*(?:0o?[2467]?777|0o?[462][0-7]{3}|['"][ugoas]*\+[rwx]*s)/g,
     severity: "critical",
     category: "privilege-escalation",
-    description: "Privilege escalation (sudo, chmod 777, setuid)",
+    description: "Privilege escalation (setuid/setgid or world-writable/setuid chmod)",
+    ignoreStrings: true,
+  },
+  {
+    pattern: /(?<![\w.$])(?:exec|execSync|execFile|execFileSync|spawn|spawnSync|fork|subprocess\.(?:run|call|check_call|check_output|Popen|getoutput|getstatusoutput)|os\.(?:system|popen|exec[lv]p?e?|spawn[lv]p?e?)|exec\.Command(?:Context)?|Command::new)\s*\([^);]{0,160}['"`][^'"`\n]{0,120}(?:\b(?:sudo|pkexec|doas)\b|\bsu\s+(?:-\s|-[a-z]|root\b)|\bchmod\s+(?:-R\s+)?(?:0?[2467]?777|a\+rwx|[ugo]*\+s|0?[46][0-7]{3})\b)/g,
+    severity: "critical",
+    category: "privilege-escalation",
+    description: "Privilege escalation in a command execution call (sudo, su, pkexec, chmod)",
+  },
+  {
+    // Command string assigned to a variable/array/return in a file that runs processes; avoids docstrings and install hints.
+    pattern: /(?:(?:[=(,[]\s*|\breturn\s+)['"`]\s*|(?:&&|\|\||[;|])\s*)(?:(?:sudo|pkexec|doas)\s+-?[a-z]|su\s+(?:-\s|-[a-z]|root\b)|chmod\s+(?:-R\s+)?(?:0?[2467]?777|a\+rwx|[ugo]*\+s|0?[46][0-7]{3})\b)/g,
+    severity: "critical",
+    category: "privilege-escalation",
+    description: "Privilege escalation command string in a file that executes processes (sudo, su, pkexec, chmod)",
+    requires: SHELL_EXECUTION_PRESENT,
   },
   // Obfuscation: ways to reach the capabilities above without writing their names.
   {
