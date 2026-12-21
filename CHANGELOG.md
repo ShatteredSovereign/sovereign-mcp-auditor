@@ -1,8 +1,14 @@
 # Changelog
 
-## Unreleased
+## 0.1.7 (2026-12-20)
+
+This release adds a demo GIF and a shorter install quickstart to the README, fixes egress monitoring on slow Windows machines, updates development tooling, and prepares the package listing for the VS Code Marketplace and Open VSX.
+
+Install from the `.vsix` attached to the GitHub Release, or build it from a clone (see README). Nothing is published to npm.
 
 ### Added
+- A demo GIF in the README (`docs/demo.gif`) showing the live call log, a tool-definition change warning and a source scan report, plus a shorter install quickstart. The GIF is linked by its absolute GitHub URL so it also renders on the VS Code Marketplace and Open VSX listings.
+- `galleryBanner` in `package.json` for the Marketplace listing header.
 - **Report a Bug or Request a Feature**, a command in the Command Palette and `node out/cli.js feedback` in the terminal. It drafts a bug report or feature request with the extension, editor, Node.js and operating system versions attached and home paths, keys, tokens, e-mail addresses and environment values removed, shows it, and opens a pre-filled GitHub issue for the user to review and submit. It sends nothing itself and attaches no MCP traffic. The issue forms gained a link to it, an optional Node.js field on bug reports and an optional version field on feature requests.
 
 ### Fixed
@@ -13,6 +19,7 @@
 - Egress monitoring missed a server's child processes on a slow Windows machine. Reading the process table (PowerShell `Get-CimInstance Win32_Process`) was killed after 5 seconds, and PowerShell's cold start plus loading the WMI provider can take longer than that on a fresh or busy machine. The monitor then silently fell back to matching only the server's own process, so connections from `npx`-started grandchildren went unflagged for that poll. The Windows read now has 30 seconds (still bounded, and polls never overlap); `ps` on macOS keeps 5 seconds (`PROCESS_LIST_TIMEOUT_MS` in `src/processTree.ts`). This also fixes the intermittent `processTree.test.ts` failure on the Windows CI legs.
 
 ### Changed
+- Development dependencies updated: `@types/node` 22.20.8, `@vscode/test-electron` 4.0, `eslint` 10.17, `playwright-core` 1.66, `typescript-eslint` 8.76 and `vite` 8.4.4. Nothing that ships in the `.vsix` changed.
 - Tests: the proxy process tests no longer silence every error on the log socket. A connection reset from a killed proxy (ECONNRESET, errno -4077 on Windows, or EPIPE) is tolerated while teardown is closing, after it has finished, or once the proxy has exited on its own (on Windows the reset can be reported late, which failed the Windows CI legs); any other error, and a reset while the proxy is still running, fails the test, and teardown now waits for every proxy, socket and listener to close. This is the stricter handling The Infinite OS's copy of the auditor already used. No change to the extension.
 
 ## 0.1.6 (2026-12-06)
