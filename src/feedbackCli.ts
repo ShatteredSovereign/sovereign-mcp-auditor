@@ -64,6 +64,7 @@ const OPTIONS = {
   actual: { type: "string" },
   proposal: { type: "string" },
   alternatives: { type: "string" },
+  editor: { type: "string" },
   error: { type: "string" },
   "error-file": { type: "string" },
   out: { type: "string" },
@@ -98,6 +99,7 @@ export function feedbackUsage(command: string): string {
     "  --actual <text>        Bug: what you saw, if more specific than the message.",
     "  --proposal <text>      Feature: what you would like to see.",
     "  --alternatives <text>  Feature: what you tried or considered instead.",
+    "  --editor <text>        Editor and version for bug reports (default: CLI (standalone)).",
     "  --error <text>         An error message or stack to attach (bug).",
     "  --error-file <path>    Attach the contents of a file, such as a saved log (bug).",
     "  --out <path>           Also save the full report text to a file.",
@@ -281,9 +283,10 @@ export async function runFeedback(argv: readonly string[], io: FeedbackIo, runti
     io.err(input.problem + "\n");
     return FEEDBACK_USAGE_ERROR;
   }
+  const editor = nonEmpty(flags.editor) ?? runtime.editor ?? "CLI (standalone)";
   const context: FeedbackContext = {
     ...detectContext(runtime.pkg.name, runtime.pkg.version),
-    ...(runtime.editor === undefined ? {} : { editor: runtime.editor }),
+    editor,
   };
   return deliver(buildFeedbackReport(input.value, context), flags, io, runtime);
 }

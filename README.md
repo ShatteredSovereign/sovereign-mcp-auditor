@@ -336,9 +336,30 @@ Limits: these are format checks. A password with no telling key, a key split acr
 
 Prior work: [Invariant Labs](https://invariantlabs.ai/)' mcp-scan proxy mode and [Invariant Gateway](https://github.com/invariantlabs-ai/invariant-gateway) check MCP traffic for secrets, and the token formats follow the published patterns collected by [gitleaks](https://github.com/gitleaks/gitleaks) and [GitHub secret scanning](https://docs.github.com/en/code-security/secret-scanning/introduction/supported-secret-scanning-patterns).
 
+## Persistent local audit log
+
+Every completed proxied MCP call (and notification) can be recorded to an append-only local JSONL file so an incident review can rebuild what an agent actually called and when, without inferring behavior from scopes or tokens. Nothing is ever sent off your machine.
+
+Each JSONL line records safe metadata only:
+
+```json
+{"schemaVersion":1,"timestamp":"2026-12-22T18:30:00.000Z","entryId":"req-1","server":"filesystem","method":"tools/call","tool":"read_file","initiator":"client","status":"success","latencyMs":14,"argKeys":["path","encoding"],"warnings":[]}
+```
+
+- **Secret safety:** raw request/response bodies and tool argument values are **never** written to disk. Only top-level argument key names (`argKeys`), scrubbed error summaries, and security warning flags (such as `credential-in-arguments:*`, `tool-definition-changed`, and `control-chars-sanitized`) are persisted.
+- **Bounded & fail-open:** active logs rotate automatically (`audit.jsonl` -> `audit.1.jsonl` ...) at `auditLogMaxFileSizeMb` (default 10 MiB) and retain up to `auditLogMaxFiles` (default 5). Disk or symlink errors never stall or break MCP proxying.
+- **Inspect & export:** run **Sovereign MCP Auditor: Open Audit Log** or **Sovereign MCP Auditor: Export Audit Trail** (JSONL, CSV with formula neutralization, JSON, or incident timeline table) from the Command Palette, or query logs read-only from the terminal:
+
+```sh
+sovereign-mcp-auditor audit-log /path/to/audit-logs --server github --tool create_issue --since 2026-12-22T00:00:00Z --format table
+sovereign-mcp-auditor audit-log /path/to/audit.jsonl --warnings-only --format csv
+```
+
+- **Honest limits:** only stdio MCP servers routed through the local proxy while monitoring is active are recorded (direct remote HTTP/SSE servers or servers started outside the proxy are not). A local file on disk is not tamper-proof against a compromised host or a process running with your own user privileges.
+
 ## Privacy
 
-Traffic is kept in memory only (the most recent 500 calls) and is cleared when the window closes. Nothing is sent anywhere. Accepted tool definitions (see [Tool definition pins](#tool-definition-pins-rug-pulls)) are kept in VS Code's extension storage on this machine, with each server's launch command stored only as a hash. Request and response bodies can contain sensitive data, so treat screenshots of the inspector accordingly. Config backups contain your MCP config as it was, including any `env` values in it, and are stored in the extension's local storage folder.
+The live traffic inspector keeps the most recent 500 calls (including bodies) in memory only and clears them when the window closes. When persistent audit logging is enabled (default), metadata-only JSONL records (never raw argument values or credentials) are appended to local extension storage (`audit-logs/audit.jsonl`) with owner-only permissions. Nothing is sent anywhere. Accepted tool definitions (see [Tool definition pins](#tool-definition-pins-rug-pulls)) are kept in VS Code's extension storage on this machine, with each server's launch command stored only as a hash. Request and response bodies shown in the live inspector can contain sensitive data, so treat screenshots accordingly. Config backups contain your MCP config as it was, including any `env` values in it, and are stored in the extension's local storage folder.
 
 ## Settings
 
@@ -350,6 +371,10 @@ Traffic is kept in memory only (the most recent 500 calls) and is cleared when t
 | `sovereign-mcp-auditor.slowCallThresholdMs` | `1000` | Calls at or above this latency are marked slow |
 | `sovereign-mcp-auditor.egressMonitorEnabled` | `true` | Watch for external connections |
 | `sovereign-mcp-auditor.staticAnalysisEnabled` | `true` | Scan local server source on enable |
+| `sovereign-mcp-auditor.auditLogEnabled` | `true` | Persist a local metadata-only JSONL audit trail of proxied MCP calls |
+| `sovereign-mcp-auditor.auditLogPath` | `""` | Custom absolute file/folder path for the audit log (default: extension storage). User settings only. |
+| `sovereign-mcp-auditor.auditLogMaxFileSizeMb` | `10` | Max active audit log size in MiB before rotating (`1`–`500`) |
+| `sovereign-mcp-auditor.auditLogMaxFiles` | `5` | Max audit log files to retain including rotations (`1`–`100`) |
 
 ## Limits
 
@@ -388,7 +413,7 @@ Traffic is kept in memory only (the most recent 500 calls) and is cleared when t
 
 Open the Command Palette and run **Sovereign MCP Auditor: Report a Bug or Request a Feature**. It asks a few questions, shows you the draft, and then opens a pre-filled GitHub issue (or copies the text) when you choose. You read it, edit it and submit it from your own GitHub account. The extension sends nothing itself: no telemetry, no server and no token.
 
-From a clone, `node out/cli.js feedback` does the same in the terminal. It asks the questions, or take them as options: `--bug` or `--feature`, `--title`, `--message`, `--error-file <path>` (attach a log), `--out <path>` (save the full text), `--no-open` (print the link only) and `--help`.
+From the terminal, `sovereign-mcp-auditor feedback` (or `npx sovereign-mcp-auditor feedback`) does the same. It asks the questions, or take them as options: `--bug` or `--feature`, `--title`, `--message`, `--error-file <path>` (attach a log), `--out <path>` (save the full text), `--no-open` (print the link only) and `--help`.
 
 Before the draft is shown, home-directory paths, API keys and tokens, e-mail addresses and environment-variable values are removed. That is pattern matching, so it can miss an unusual secret: read the draft before you submit it. The draft does not include any MCP traffic.
 

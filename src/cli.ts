@@ -12,6 +12,7 @@
 
 import * as fs from "fs";
 import * as path from "path";
+import { runAuditLogCli } from "./auditLogCli";
 import { parseCliArgs, USAGE, type CliCommand } from "./cliArgs";
 import type { Host } from "./configDiscovery";
 import { feedbackMain, realProcess } from "./feedbackSystem";
@@ -68,8 +69,11 @@ function render(command: ScanCommand, report: ScanReport, workspace: string, io:
 /** Run the CLI and return the exit code. Never rejects. */
 export async function main(argv: readonly string[], io: CliIo): Promise<number> {
   if (argv[0] === "feedback") {
-    const run = io.feedback ?? ((args) => feedbackMain(args, packageInfo(), "node out/cli.js", undefined, realProcess()));
+    const run = io.feedback ?? ((args) => feedbackMain(args, packageInfo(), "sovereign-mcp-auditor", undefined, realProcess()));
     return run(argv.slice(1));
+  }
+  if (argv[0] === "audit-log") {
+    return runAuditLogCli(argv.slice(1), io);
   }
   const command = parseCliArgs(argv);
   if (command.kind === "error") {

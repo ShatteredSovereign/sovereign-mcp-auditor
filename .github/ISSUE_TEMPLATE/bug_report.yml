@@ -4,7 +4,7 @@ labels: [bug]
 body:
   - type: markdown
     attributes:
-      value: 'Tip: in VS Code or Cursor, run the command Sovereign MCP Auditor: Report a Bug or Request a Feature, or run `node out/cli.js feedback` from a clone. It drafts this for you, with your home directory, keys and tokens removed, and opens this form pre-filled. Do not paste API keys, tokens, passwords, private file contents or personal data. Replace them with placeholders before submitting. Security problems go through the private reporting link on the issue chooser, not here.'
+      value: 'Tip: in VS Code or Cursor, run the command Sovereign MCP Auditor: Report a Bug or Request a Feature, or run `sovereign-mcp-auditor feedback`. It drafts this for you, with your home directory, keys and tokens removed, and opens this form pre-filled. Do not paste API keys, tokens, passwords, private file contents or personal data. Replace them with placeholders before submitting. Security problems go through the private reporting link on the issue chooser, not here.'
   - type: textarea
     id: what-happened
     attributes:
