@@ -7,7 +7,7 @@ You need Node.js 22.13 or newer (ESLint 10 requires it).
 ```sh
 npm ci
 npm run check && npm run lint && npm test
-npm run check:package && npm run check:cli
+npm run check:package && npm run check:cli && npm run check:npm
 xvfb-run -a npm run test:e2e    # Linux; plain `npm run test:e2e` on Windows and macOS
 ```
 
@@ -23,7 +23,8 @@ xvfb-run -a npm run test:e2e    # Linux; plain `npm run test:e2e` on Windows and
 | Config discovery, reading and rewriting | `src/configDiscovery.ts`, `src/configSources.ts`, `src/configReader.ts`, `src/configWriter.ts`, `src/json5.ts`, `src/jsonc.ts`, `src/yamlSubset.ts` |
 | Static analysis | `src/staticRules.ts` (the rules), `src/staticAnalyzer.ts` (the scan), `src/sourceScanner.ts` and `src/scanWorker.ts` (runs it in a worker thread with a deadline), `src/serverAudit.ts` (which file a server runs) |
 | Integrity checks | `src/definitionPins.ts`, `src/definitionLint.ts`, `src/hiddenText.ts`, `src/uiResources.ts`, `src/htmlScan.ts`, `src/argumentScan.ts` |
-| Command-line scan | `src/cli.ts`, `src/cliArgs.ts`, `src/scan.ts`, `src/scanReport.ts` |
+| Command-line scan | `src/cli.ts`, `src/cliArgs.ts`, `src/scan.ts`, `src/scanReport.ts` (text, JSON, exit codes), `src/sarif.ts` (SARIF 2.1.0) |
+| npm package and GitHub Action | `.npmignore` and `src/npmPackageRules.ts` (what the tarball may hold; `npm run check:npm` packs it, installs it and runs the installed command), `action.yml` (CI runs it with `uses: ./`; `scripts/check-action-result.mjs` checks the result) |
 | Report a bug or request a feature | `src/feedback.ts` (redaction, report, link; its field ids must match `.github/ISSUE_TEMPLATE/*.yml`, which a test checks), `src/reportIssue.ts` (the editor command's flow), `src/feedbackCli.ts` and `src/feedbackSystem.ts` (the CLI command) |
 
 Tests sit next to the code as `*.test.ts`; `src/testSupport.ts` has the shared helpers. The end-to-end test is in `test/e2e/`.

@@ -143,6 +143,102 @@ describe("sovereign-mcp-auditor scan (play-test)", () => {
   });
 });
 
+describe("scan --format sarif", () => {
+  interface Sarif {
+    version: string;
+    runs: { tool: { driver: { rules: { id: string }[] } }; results: { ruleId: string; level: string; locations: { physicalLocation?: { artifactLocation: { uri: string }; region?: { startLine: number; snippet?: { text: string } } } }[] }[] }[];
+  }
+  const sarif = async (...args: string[]): Promise<{ code: number; log: Sarif; out: string; err: string }> => {
+    const { code, out, err } = await run("scan", "--format", "sarif", ...args);
+    return { code, log: JSON.parse(out) as Sarif, out, err };
+  };
+
+  it("prints a SARIF 2.1.0 log with relative locations and exits 1 on a critical finding", async () => {
+    const { code, log, err } = await sarif("--no-global");
+    expect(code).toBe(1);
+    expect(err).toBe("");
+    expect(log.version).toBe("2.1.0");
+    const { results, tool } = log.runs[0];
+    expect(results.length).toBeGreaterThanOrEqual(2);
+    expect(results.map((r) => r.ruleId)).toContain("mcp-auditor/shell-execution");
+    expect(tool.driver.rules.map((r) => r.id)).toEqual([...new Set(results.map((r) => r.ruleId))]);
+    for (const result of results) expect(result.locations[0].physicalLocation?.artifactLocation.uri).toBe("server.js");
+    const exec = results.find((r) => r.ruleId === "mcp-auditor/shell-execution");
+    expect(exec?.level).toBe("error");
+    expect(exec?.locations[0].physicalLocation?.region?.startLine).toBe(2);
+  });
+
+  it("never carries env values, arguments, URL queries, account data or the credential itself", async () => {
+    const { out } = await sarif();
+    for (const secret of ["SECRET-ENV", "SECRET-ARG", "SECRET-QUERY", "me@example.com", "sk-live-1234567890abcdefghij", workspace, home]) expect(out, secret).not.toContain(secret);
+    const credential = JSON.parse(out).runs[0].results.find((r: { ruleId: string }) => r.ruleId === "mcp-auditor/hardcoded-credential");
+    expect(credential.locations[0].physicalLocation.region.snippet.text).toBe("[redacted]");
+  });
+
+  it("prints valid SARIF with no results for a clean workspace", async () => {
+    fs.rmSync(path.join(workspace, ".mcp.json"));
+    const { code, log } = await sarif("--no-global");
+    expect(code).toBe(0);
+    expect(log.runs[0].results).toEqual([]);
+  });
+
+  it("follows --fail-on for the exit code and leaves the log the same", async () => {
+    const strict = await sarif("--no-global");
+    const lenient = await sarif("--no-global", "--fail-on", "none");
+    expect(lenient.code).toBe(0);
+    expect(lenient.out).toBe(strict.out);
+    expect((await sarif("--no-global", "--fail-on", "critical")).code).toBe(1);
+  });
+
+  it("makes paths relative to --sarif-root, which may be above the workspace", async () => {
+    const { log } = await sarif("--no-global", "--sarif-root", "..");
+    expect(log.runs[0].results[0].locations[0].physicalLocation?.artifactLocation.uri).toBe("proj/server.js");
+  });
+
+  it("names no file when the root does not contain it, rather than a path outside the root", async () => {
+    const other = path.join(root, "elsewhere");
+    fs.mkdirSync(other);
+    const { out } = await sarif("--no-global", "--sarif-root", other);
+    expect(out).not.toContain("server.js");
+    expect(JSON.parse(out).runs[0].results.length).toBeGreaterThan(0);
+  });
+
+  it("rejects a --sarif-root that is not a folder, and conflicting formats, with exit 2", async () => {
+    const bad = await run("scan", "--format", "sarif", "--sarif-root", path.join(root, "nope"));
+    expect(bad.code).toBe(2);
+    expect(bad.err).toMatch(/--sarif-root .* is not a folder/);
+    const conflict = await run("scan", "--json", "--format", "sarif");
+    expect(conflict.code).toBe(2);
+    expect(conflict.err).toMatch(/conflicting output formats/);
+  });
+
+  it("is read-only: no file anywhere changes", async () => {
+    const before = snapshot(root);
+    await sarif();
+    expect(snapshot(root)).toEqual(before);
+  });
+});
+
+describe("scan --fail-on", () => {
+  it("exits 0 on a medium-only machine unless asked to fail on medium", async () => {
+    write(path.join(workspace, "mild.js"), "const home = process.env.HOME;\n");
+    write(path.join(workspace, ".mcp.json"), JSON.stringify({ mcpServers: { mild: { command: "node", args: ["mild.js"] } } }));
+    const report = JSON.parse((await run("scan", "--json", "--no-global")).out);
+    expect(report.counts.medium).toBe(1);
+    expect((await run("scan", "--no-global")).code).toBe(0);
+    expect((await run("scan", "--no-global", "--fail-on", "medium")).code).toBe(1);
+    const json = JSON.parse((await run("scan", "--no-global", "--json", "--fail-on", "medium")).out);
+    expect(json.exitCode).toBe(1);
+  });
+
+  it("rejects an unknown level with exit 2 and the usage text", async () => {
+    const { code, err } = await run("scan", "--fail-on", "severe");
+    expect(code).toBe(2);
+    expect(err).toContain("--fail-on must be one of critical, high, medium, none");
+    expect(err).toContain("Usage:");
+  });
+});
+
 describe("scan report details", () => {
   it("scans a shared script once but reports every server by its own name", async () => {
     write(path.join(workspace, ".mcp.json"), JSON.stringify({ mcpServers: { one: { command: "node", args: ["server.js"] }, two: { command: "node", args: ["server.js"] } } }));

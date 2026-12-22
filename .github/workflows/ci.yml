@@ -37,6 +37,8 @@ jobs:
         run: npm run check:package
       - name: CLI smoke (plain Node, no VS Code; read-only scan of a fixture workspace)
         run: node scripts/check-cli.mjs
+      - name: npm package check (npm pack, fresh install of the tarball, run the installed command)
+        run: node scripts/check-npm-package.mjs
       # One .vsix per commit, from one fixed job, so a release can attach the exact file CI built.
       - name: Build the .vsix
         if: runner.os == 'Linux' && matrix.node == 22
@@ -48,6 +50,66 @@ jobs:
           name: vsix
           path: "*.vsix"
           if-no-files-found: error
+
+  action:
+    # Runs action.yml itself (uses: ./) against the fixture workspace, with the tarball this commit
+    # packs as the package to run. The upload step is off: it would raise real alerts on this repository.
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run compile
+      - name: Pack this commit
+        id: pack
+        shell: bash
+        run: |
+          mkdir "$RUNNER_TEMP/pack"
+          npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP/pack" > /dev/null
+          echo "tarball=$(node -p "require('path').join(process.env.RUNNER_TEMP, 'pack', require('./package.json').name + '-' + require('./package.json').version + '.tgz')")" >> "$GITHUB_OUTPUT"
+      - name: Action, default fail-on (the fixture has a critical finding, so this step must fail)
+        id: findings
+        continue-on-error: true
+        uses: ./
+        with:
+          path: test/fixtures/cli-workspace
+          upload-sarif: "false"
+          sarif-file: findings.sarif
+          package: ${{ steps.pack.outputs.tarball }}
+      - name: Check the failing run
+        run: node scripts/check-action-result.mjs
+        env:
+          EXPECT: findings
+          OUTCOME: ${{ steps.findings.outcome }}
+          EXIT_CODE: ${{ steps.findings.outputs.exit-code }}
+          SARIF_FILE: ${{ steps.findings.outputs.sarif-file }}
+          WORKSPACE: ${{ github.workspace }}
+      - name: Action with fail-on none (must pass and still write the file)
+        id: lenient
+        continue-on-error: true
+        uses: ./
+        with:
+          path: test/fixtures/cli-workspace
+          fail-on: none
+          upload-sarif: "false"
+          sarif-file: lenient.sarif
+          package: ${{ steps.pack.outputs.tarball }}
+      - name: Check the passing run
+        run: node scripts/check-action-result.mjs
+        env:
+          EXPECT: pass
+          OUTCOME: ${{ steps.lenient.outcome }}
+          EXIT_CODE: ${{ steps.lenient.outputs.exit-code }}
+          SARIF_FILE: ${{ steps.lenient.outputs.sarif-file }}
+          WORKSPACE: ${{ github.workspace }}
 
   e2e:
     # Installs the packaged .vsix into a fresh VS Code and drives it (see test/e2e/run.mjs).

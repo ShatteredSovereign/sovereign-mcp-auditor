@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+Makes the command-line scan usable from CI and installable from npm: SARIF output, a GitHub Action, a `--fail-on` threshold and a clean npm tarball. The version is not bumped and nothing is published to npm by this change.
+
+### Added
+- `--format sarif` prints a SARIF 2.1.0 log (`src/sarif.ts`) for GitHub code scanning and other viewers: one rule per finding category, one result per finding, `error`/`warning`/`note` levels with GitHub's `security-severity` score, locations relative to the workspace, line-independent fingerprints, and unreadable config files as run warnings. Text from configs and scanned files shows hidden characters as visible markers, and a file outside the scan folder is never named by path. The output validates against the official SARIF 2.1.0 schema (a test checks it against a vendored copy).
+- `--sarif-root <dir>`: the folder SARIF paths are relative to, for scanning a sub-folder of a repository.
+- `--fail-on critical|high|medium|none`: the risk level at which `scan` exits 1. The default, `high`, is the old behaviour.
+- `--format text|json|sarif`; `--json` still works and means `--format json`.
+- `action.yml`: a composite GitHub Action that scans, writes the SARIF file, uploads it with `github/codeql-action/upload-sarif` and fails the job at `fail-on`. CI runs it on Linux, Windows and macOS against a tarball packed from the same commit.
+- An npm tarball that holds only the command-line scanner: `.npmignore`, a `prepack` compile step, and `npm run check:npm`, which packs the tarball, checks its file list and manifest (no sources, tests or maps; no runtime dependencies; a clean shebang), installs it into an empty project and runs the installed command. Before, `npm pack` produced a 532-file, 1.2 MB tarball with sources and tests and without the compiled CLI, because `out/` is in `.gitignore`. Now it is 59 files and about 140 kB.
+- README: a 10-second quickstart, SARIF and GitHub Action documentation, and a comparison with snyk/agent-scan, cisco-ai-defense/mcp-scanner and Tencent/AI-Infra-Guard, limited to what their READMEs state.
+
+### Known limits
+- The package is not on npm yet, so `npx sovereign-mcp-auditor` and the action's default `package` work only after the first publish. The README says so.
+- The action's upload step (GitHub's own `upload-sarif`) is not exercised by this repository's CI.
+
 ## 0.1.8 (2026-12-21)
 
 This release removes false positives from three static-analysis rules and publishes the 30-server audit that found them. Reading the source lines behind the first scan of 30 popular public MCP servers turned up 23 false positives, and these rules no longer raise them.

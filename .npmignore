@@ -1,0 +1,21 @@
+# The npm package is the command-line scanner: out/ plus the package's own
+# metadata. Everything else in the repo (the extension's media, the tests, the
+# docs, the tooling) stays out. `npm run check:npm` fails when a forbidden file
+# ships or a required one is missing. The .vsix has its own list: .vscodeignore.
+*
+!package.json
+!README.md
+!LICENSE
+!CHANGELOG.md
+!out/
+!out/**
+
+# Compiled tests, helpers and build by-products are not part of the CLI.
+out/**/*.test.*
+out/**/*.map
+out/**/*.d.ts
+out/testSupport.*
+out/integrationHarness.*
+out/testVscode.*
+out/packagingRules.*
+out/npmPackageRules.*

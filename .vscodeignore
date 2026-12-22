@@ -15,10 +15,13 @@ docs/**
 test/**
 .editorconfig
 .gitignore
+.npmignore
+action.yml
 **/*.ts
 **/*.map
 out/**/*.test.*
 out/packagingRules.*
+out/npmPackageRules.*
 out/testSupport.*
 out/integrationHarness.*
 out/testVscode.*
@@ -29,6 +32,7 @@ out/feedbackCli.*
 out/feedbackSystem.*
 out/scan.*
 out/scanReport.*
+out/sarif.*
 
 # Repo files that are not part of the product
 package-lock.json
