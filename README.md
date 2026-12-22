@@ -23,8 +23,6 @@ The report, the raw `results.json` and the scripts to reproduce it are in [docs/
 npx sovereign-mcp-auditor scan
 ```
 
-> **Not on npm yet.** The package is built and checked (`npm pack` is clean, and CI installs the tarball and runs the installed command on Linux, Windows and macOS), but it has not been published. Until it is, run it from a clone: `git clone https://github.com/ShatteredSovereign/sovereign-mcp-auditor.git && cd sovereign-mcp-auditor && npm ci && npm run build && node out/cli.js scan`.
-
 Run it in a project folder. It reads the MCP configs of Cursor, VS Code, Claude Desktop, Claude Code, Windsurf, Devin, OpenClaw and Hermes Agent in that folder and in your home folder, statically scans the source of each local server it finds, and prints one entry per server. It is **read-only**: it writes no file, starts no server and sends nothing anywhere. It needs Node.js 22.13 or newer and has no other dependency.
 
 ```text
@@ -57,22 +55,22 @@ You need VS Code 1.85+ or Cursor. Each [GitHub Release](https://github.com/Shatt
 
 ### Option 1: install the latest release
 
-Download the `.vsix` with the [GitHub CLI](https://cli.github.com) (or with `curl`, replacing `0.1.8` with the version on the Releases page):
+Download the `.vsix` with the [GitHub CLI](https://cli.github.com) (or with `curl`, replacing `0.2.0` with the version on the Releases page):
 
 ```sh
 gh release download --repo ShatteredSovereign/sovereign-mcp-auditor --pattern '*.vsix'
 # or, without gh:
-curl -LO https://github.com/ShatteredSovereign/sovereign-mcp-auditor/releases/download/v0.1.8/sovereign-mcp-auditor-0.1.8.vsix
+curl -LO https://github.com/ShatteredSovereign/sovereign-mcp-auditor/releases/download/v0.2.0/sovereign-mcp-auditor-0.2.0.vsix
 ```
 
 Install it from the same folder:
 
 ```sh
 # Cursor
-cursor --install-extension sovereign-mcp-auditor-0.1.8.vsix
+cursor --install-extension sovereign-mcp-auditor-0.2.0.vsix
 
 # VS Code
-code --install-extension sovereign-mcp-auditor-0.1.8.vsix
+code --install-extension sovereign-mcp-auditor-0.2.0.vsix
 ```
 
 Use the real file name if the release is newer. If the `cursor` or `code` command is not found, run **Extensions: Install from VSIX…** from the Command Palette and pick the file, or use the **Shell Command: Install … command in PATH** entry to add the command.
@@ -89,7 +87,7 @@ npm run package
 cursor --install-extension sovereign-mcp-auditor-*.vsix   # or: code --install-extension ...
 ```
 
-`npm run package` compiles the extension and writes `sovereign-mcp-auditor-<version>.vsix` in the folder. The version is the one in `package.json` (currently 0.1.8).
+`npm run package` compiles the extension and writes `sovereign-mcp-auditor-<version>.vsix` in the folder. The version is the one in `package.json` (currently 0.2.0).
 
 ### Turn it on
 
@@ -161,7 +159,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: ShatteredSovereign/sovereign-mcp-auditor@main   # pin a release tag or a full commit SHA once a release includes action.yml
+      - uses: ShatteredSovereign/sovereign-mcp-auditor@v0.2.0   # or pin a full commit SHA
         with:
           fail-on: high          # critical | high | medium | none
           path: .                # the folder whose MCP configs are scanned
@@ -177,7 +175,7 @@ jobs:
 | `include-global` | `false` | Also read user-level configs on the runner |
 | `package` | `sovereign-mcp-auditor@latest` | The npm package spec to run; pin a version here, or give the path of a tarball |
 
-Outputs: `exit-code` and `sarif-file`. Without the upload (`upload-sarif: false`) the file is still written, and `actions/upload-artifact` can keep it. The action downloads the package with `npx`, so it works once the package is on npm; CI in this repository runs the action against a tarball packed from the same commit on Linux, Windows and macOS. The upload step itself is GitHub's own action and is not exercised by this repository's CI, since it would raise alerts on the test fixture.
+Outputs: `exit-code` and `sarif-file`. Without the upload (`upload-sarif: false`) the file is still written, and `actions/upload-artifact` can keep it. The action downloads the package with `npx`, so it needs the package on npm; CI in this repository runs the action against a tarball packed from the same commit on Linux, Windows and macOS. The upload step itself is GitHub's own action and is not exercised by this repository's CI, since it would raise alerts on the test fixture.
 
 ## How it compares
 
@@ -186,7 +184,7 @@ Other open-source scanners cover the same area. This table lists only what their
 | | Sovereign MCP Auditor (command-line scan) | [snyk/agent-scan](https://github.com/snyk/agent-scan) | [cisco-ai-defense/mcp-scanner](https://github.com/cisco-ai-defense/mcp-scanner) | [Tencent/AI-Infra-Guard](https://github.com/Tencent/AI-Infra-Guard) (`aig-mcp-scan`) |
 | --- | --- | --- | --- | --- |
 | License | MIT | Apache-2.0 | Apache-2.0 | Apache-2.0 |
-| Written in, installed with | TypeScript; `npx` once published (not yet) | Python; `uvx` or a standalone binary (it says it publishes no npm package) | Python 3.11+; PyPI | Python; `pip install aig-mcp-scan` |
+| Written in, installed with | TypeScript; `npx` | Python; `uvx` or a standalone binary (it says it publishes no npm package) | Python 3.11+; PyPI | Python; `pip install aig-mcp-scan` |
 | Account or key needed | None | A Snyk API token (`SNYK_TOKEN`); the free tier has a daily limit | None required: the Cisco AI Defense API, LLM and VirusTotal keys are optional | An LLM API key (`LLM_API_KEY`) in its quick start |
 | Sends data off the machine | No: the scan makes no network requests | Yes: tool names and descriptions, server configs and signatures and skill content go to the Agent Scan API, with secrets in config values redacted | Only through the optional API and LLM engines | Not stated in its top-level README |
 | Starts or connects to MCP servers | No: reads source files only | Yes: starts stdio servers (with a consent prompt) and connects to remote ones | Yes for live scans; it also has an offline mode over saved JSON | Scans a source folder or connects to a running service |
