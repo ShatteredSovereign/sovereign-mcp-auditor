@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-Makes the command-line scan usable from CI and installable from npm: SARIF output, a GitHub Action, a `--fail-on` threshold and a clean npm tarball. The version is not bumped and nothing is published to npm by this change.
+## 0.2.0 (2026-12-22)
+
+Makes the command-line scan usable from CI and installable from npm: SARIF output, a GitHub Action, a `--fail-on` threshold and a clean npm tarball. 0.2.0 is the first release of the command-line scanner on npm.
 
 ### Added
 - `--format sarif` prints a SARIF 2.1.0 log (`src/sarif.ts`) for GitHub code scanning and other viewers: one rule per finding category, one result per finding, `error`/`warning`/`note` levels with GitHub's `security-severity` score, locations relative to the workspace, line-independent fingerprints, and unreadable config files as run warnings. Text from configs and scanned files shows hidden characters as visible markers, and a file outside the scan folder is never named by path. The output validates against the official SARIF 2.1.0 schema (a test checks it against a vendored copy).
@@ -14,7 +16,6 @@ Makes the command-line scan usable from CI and installable from npm: SARIF outpu
 - README: a 10-second quickstart, SARIF and GitHub Action documentation, and a comparison with snyk/agent-scan, cisco-ai-defense/mcp-scanner and Tencent/AI-Infra-Guard, limited to what their READMEs state.
 
 ### Known limits
-- The package is not on npm yet, so `npx sovereign-mcp-auditor` and the action's default `package` work only after the first publish. The README says so.
 - The action's upload step (GitHub's own `upload-sarif`) is not exercised by this repository's CI.
 
 ## 0.1.8 (2026-12-21)
