@@ -26,7 +26,10 @@
     "ai",
     "debug",
     "inspector",
-    "proxy"
+    "proxy",
+    "security",
+    "scanner",
+    "sarif"
   ],
   "repository": {
     "type": "git",
@@ -155,6 +158,8 @@
     "test:e2e": "node test/e2e/run.mjs",
     "scan": "node out/cli.js scan",
     "check:cli": "npm run compile && node scripts/check-cli.mjs",
+    "check:npm": "npm run compile && node scripts/check-npm-package.mjs",
+    "prepack": "npm run compile",
     "pretest": "npm run compile"
   },
   "devDependencies": {
@@ -163,6 +168,8 @@
     "@types/vscode": "^1.85.0",
     "@vscode/test-electron": "^4.0.0",
     "@vscode/vsce": "4.1.1",
+    "ajv": "^8.20.0",
+    "ajv-draft-04": "^1.0.0",
     "eslint": "^10.17.0",
     "globals": "^17.15.0",
     "playwright-core": "^1.66.0",

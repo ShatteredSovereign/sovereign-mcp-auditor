@@ -4,10 +4,11 @@
  * JSON for tools, and the process exit code.
  *
  * Exit codes (the contract scripts and CI rely on):
- * - 0: scan finished; no server's source has a critical or high finding
- * - 1: at least one server's source has a critical or high finding
+ * - 0: scan finished; no server's source has a finding at or above `--fail-on`
+ *   (default `high`: nothing critical or high)
+ * - 1: at least one server's source has a finding at or above `--fail-on`
  * - 2: the command line was wrong, or the scan could not run
- * - 3: no critical or high finding, but some config files could not be read
+ * - 3: nothing at or above `--fail-on`, but some config files could not be read
  *
  * Every string from a config or a scanned file goes through `reveal`
  * (hiddenText.ts) before it reaches the terminal, so ANSI escapes, bidi
@@ -17,6 +18,7 @@
 
 import * as path from "path";
 import { reveal } from "./hiddenText";
+import type { FailOn } from "./cliArgs";
 import type { RiskLevel, ScanReport, ScannedServer } from "./scan";
 
 export const EXIT_OK = 0;
@@ -29,14 +31,22 @@ const FINDINGS_SHOWN = 5;
 
 const LABEL: Record<RiskLevel, string> = { critical: "CRITICAL", high: "HIGH", medium: "MEDIUM", clean: "clean", "not-scanned": "not scanned" };
 
-export function exitCodeFor(report: ScanReport): number {
-  if (report.counts.critical > 0 || report.counts.high > 0) return EXIT_FINDINGS;
+/** The risk levels that fail a scan at each `--fail-on` setting. */
+const FAILING_LEVELS: Readonly<Record<FailOn, readonly RiskLevel[]>> = {
+  critical: ["critical"],
+  high: ["critical", "high"],
+  medium: ["critical", "high", "medium"],
+  none: [],
+};
+
+export function exitCodeFor(report: ScanReport, failOn: FailOn = "high"): number {
+  if (FAILING_LEVELS[failOn].some((level) => report.counts[level] > 0)) return EXIT_FINDINGS;
   if (report.problems.length > 0) return EXIT_UNREADABLE;
   return EXIT_OK;
 }
 
-export function formatJson(report: ScanReport): string {
-  return JSON.stringify({ tool: "sovereign-mcp-auditor", kind: "static-scan", ...report, exitCode: exitCodeFor(report) }, null, 2);
+export function formatJson(report: ScanReport, failOn: FailOn = "high"): string {
+  return JSON.stringify({ tool: "sovereign-mcp-auditor", kind: "static-scan", ...report, exitCode: exitCodeFor(report, failOn) }, null, 2);
 }
 
 function serverLines(server: ScannedServer, harness: string): string[] {

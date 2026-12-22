@@ -20,6 +20,32 @@ describe("exitCodeFor", () => {
   });
 });
 
+describe("exitCodeFor with --fail-on", () => {
+  const counts = (over: Partial<ScanReport["counts"]>): ScanReport["counts"] => ({ critical: 0, high: 0, medium: 0, clean: 0, "not-scanned": 0, ...over });
+
+  it("fails at the chosen level or worse and not below it", () => {
+    const high = report({ counts: counts({ high: 1 }) });
+    const medium = report({ counts: counts({ medium: 1 }) });
+    expect(exitCodeFor(high, "critical")).toBe(EXIT_OK);
+    expect(exitCodeFor(high, "high")).toBe(EXIT_FINDINGS);
+    expect(exitCodeFor(medium, "high")).toBe(EXIT_OK);
+    expect(exitCodeFor(medium, "medium")).toBe(EXIT_FINDINGS);
+    expect(exitCodeFor(report({ counts: counts({ critical: 2 }) }), "medium")).toBe(EXIT_FINDINGS);
+  });
+
+  it("never fails on findings with none, but still reports unreadable files", () => {
+    const problems = [{ filePath: "/x", reason: "bad" }];
+    expect(exitCodeFor(report({ counts: counts({ critical: 5 }) }), "none")).toBe(EXIT_OK);
+    expect(exitCodeFor(report({ problems, counts: counts({ critical: 5 }) }), "none")).toBe(EXIT_UNREADABLE);
+  });
+
+  it("puts the exit code for the chosen level in the JSON", () => {
+    const r = report({ counts: counts({ medium: 1 }) });
+    expect(JSON.parse(formatJson(r)).exitCode).toBe(EXIT_OK);
+    expect(JSON.parse(formatJson(r, "medium")).exitCode).toBe(EXIT_FINDINGS);
+  });
+});
+
 describe("formatting", () => {
   it("shows a problem's hidden characters as markers in text, and includes the exit code in JSON", () => {
     const r = report({ problems: [{ filePath: "/x\u001b[31m", reason: "not valid JSON" }] });

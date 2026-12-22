@@ -5,16 +5,18 @@
  * of every MCP config this machine's AI tools use, with no VS Code
  * dependency. Run from a clone: `npm ci && npm run build && node out/cli.js scan`.
  *
- * Parsing is in cliArgs.ts, the scan in scan.ts, output and exit codes in
- * scanReport.ts; this file only wires them to the process.
+ * Parsing is in cliArgs.ts, the scan in scan.ts, text/JSON output and exit
+ * codes in scanReport.ts, SARIF in sarif.ts; this file only wires them to the
+ * process.
  */
 
 import * as fs from "fs";
 import * as path from "path";
-import { parseCliArgs, USAGE } from "./cliArgs";
+import { parseCliArgs, USAGE, type CliCommand } from "./cliArgs";
 import type { Host } from "./configDiscovery";
 import { feedbackMain, realProcess } from "./feedbackSystem";
-import { runScan } from "./scan";
+import { runScan, type ScanReport } from "./scan";
+import { formatSarif } from "./sarif";
 import type { SourceScanner } from "./sourceScanner";
 import { EXIT_OK, EXIT_USAGE, exitCodeFor, formatJson, formatText } from "./scanReport";
 
@@ -47,6 +49,22 @@ function version(): string {
   return packageInfo().version;
 }
 
+function isFolder(dir: string): boolean {
+  try {
+    return fs.statSync(dir).isDirectory();
+  } catch {
+    return false; // Missing or unreadable is "not a folder" to the user.
+  }
+}
+
+type ScanCommand = Extract<CliCommand, { kind: "scan" }>;
+
+function render(command: ScanCommand, report: ScanReport, workspace: string, io: CliIo): string {
+  if (command.format === "json") return formatJson(report, command.failOn);
+  if (command.format === "sarif") return formatSarif(report, { root: path.resolve(io.cwd, command.sarifRoot ?? workspace), toolVersion: version() });
+  return formatText(report);
+}
+
 /** Run the CLI and return the exit code. Never rejects. */
 export async function main(argv: readonly string[], io: CliIo): Promise<number> {
   if (argv[0] === "feedback") {
@@ -64,16 +82,19 @@ export async function main(argv: readonly string[], io: CliIo): Promise<number> 
   }
 
   const workspace = path.resolve(io.cwd, command.workspace ?? ".");
-  try {
-    if (!fs.statSync(workspace).isDirectory()) throw new Error("not a folder");
-  } catch {
+  if (!isFolder(workspace)) {
     io.stderr(`sovereign-mcp-auditor: --workspace ${workspace} is not a folder`);
+    return EXIT_USAGE;
+  }
+  const sarifRoot = command.sarifRoot === undefined ? undefined : path.resolve(io.cwd, command.sarifRoot);
+  if (sarifRoot !== undefined && !isFolder(sarifRoot)) {
+    io.stderr(`sovereign-mcp-auditor: --sarif-root ${sarifRoot} is not a folder`);
     return EXIT_USAGE;
   }
   try {
     const report = await runScan({ workspaceRoot: workspace, includeGlobal: command.includeGlobal, host: io.host, scanner: io.scanner });
-    io.stdout(command.json ? formatJson(report) : formatText(report));
-    return exitCodeFor(report);
+    io.stdout(render(command, report, workspace, io));
+    return exitCodeFor(report, command.failOn);
   } catch (err) {
     io.stderr(`sovereign-mcp-auditor: scan failed: ${err instanceof Error ? err.message : String(err)}`);
     return EXIT_USAGE;

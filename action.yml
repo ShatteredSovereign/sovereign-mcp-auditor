@@ -1,0 +1,84 @@
+name: Sovereign MCP Auditor
+description: "Read-only static scan of the MCP server configs in a repository: writes a SARIF 2.1.0 file, uploads it to GitHub code scanning and fails the job on findings."
+author: Tyler Tolbert
+branding:
+  icon: shield
+  color: gray-dark
+
+inputs:
+  path:
+    description: "Folder whose MCP configs (.cursor/mcp.json, .mcp.json, .vscode/mcp.json and the other supported harness files) are scanned, relative to the workspace."
+    default: "."
+  fail-on:
+    description: "Fail the job at this risk level or worse: critical, high, medium or none. 'none' still writes the SARIF file and uploads it."
+    default: high
+  sarif-file:
+    description: Where to write the SARIF file, relative to the workspace.
+    default: sovereign-mcp-auditor.sarif
+  upload-sarif:
+    description: "Upload the SARIF file to GitHub code scanning with github/codeql-action/upload-sarif. Needs 'security-events: write', and code scanning must be available for the repository; set to 'false' on pull requests from forks and in private repositories without it."
+    default: "true"
+  category:
+    description: Code scanning category for the upload, so several scans of one repository stay apart.
+    default: sovereign-mcp-auditor
+  include-global:
+    description: "Also read user-level MCP configs on the runner (the home folder). Off by default: a CI runner has none of yours, and a scan of a pull request should read only the repository."
+    default: "false"
+  package:
+    description: "The npm package spec to run, for example sovereign-mcp-auditor@0.2.0 to pin a version, or the path of a tarball. The default is the latest release."
+    default: sovereign-mcp-auditor@latest
+
+outputs:
+  exit-code:
+    description: "The scanner's exit code: 0 clean, 1 findings at or above fail-on, 2 usage error or the scan could not run, 3 nothing at or above fail-on but some config files could not be read."
+    value: ${{ steps.scan.outputs.exit-code }}
+  sarif-file:
+    description: The SARIF file path, as given in the sarif-file input. Empty when no file was written.
+    value: ${{ steps.scan.outputs.sarif-file }}
+
+runs:
+  using: composite
+  steps:
+    - id: scan
+      shell: bash
+      env:
+        INPUT_PATH: ${{ inputs.path }}
+        INPUT_FAIL_ON: ${{ inputs.fail-on }}
+        INPUT_SARIF_FILE: ${{ inputs.sarif-file }}
+        INPUT_INCLUDE_GLOBAL: ${{ inputs.include-global }}
+        INPUT_PACKAGE: ${{ inputs.package }}
+      # Inputs reach the script only through the environment, never spliced into
+      # the script text. The step always succeeds: the last step turns the exit
+      # code into a pass or a fail, so the SARIF file is uploaded either way.
+      run: |
+        args=(scan "--workspace=${INPUT_PATH:-.}" --format sarif "--fail-on=${INPUT_FAIL_ON}" "--sarif-root=${GITHUB_WORKSPACE}")
+        [ "${INPUT_INCLUDE_GLOBAL}" = "true" ] || args+=(--no-global)
+        set +e
+        npx --yes --package="${INPUT_PACKAGE}" -- sovereign-mcp-auditor "${args[@]}" > "${INPUT_SARIF_FILE}"
+        code=$?
+        set -e
+        echo "exit-code=${code}" >> "$GITHUB_OUTPUT"
+        if [ "${code}" = "2" ] || [ ! -s "${INPUT_SARIF_FILE}" ]; then
+          rm -f "${INPUT_SARIF_FILE}"
+        else
+          echo "sarif-file=${INPUT_SARIF_FILE}" >> "$GITHUB_OUTPUT"
+        fi
+
+    - if: ${{ inputs.upload-sarif == 'true' && steps.scan.outputs.sarif-file != '' }}
+      uses: github/codeql-action/upload-sarif@v4
+      with:
+        sarif_file: ${{ steps.scan.outputs.sarif-file }}
+        category: ${{ inputs.category }}
+
+    - if: ${{ !cancelled() }}
+      shell: bash
+      env:
+        EXIT_CODE: ${{ steps.scan.outputs.exit-code }}
+        INPUT_FAIL_ON: ${{ inputs.fail-on }}
+      run: |
+        case "${EXIT_CODE}" in
+          0) ;;
+          1) echo "::error title=Sovereign MCP Auditor::Findings at or above '${INPUT_FAIL_ON}' in the MCP server sources. See the SARIF file or the code scanning alerts."; exit 1 ;;
+          3) echo "::warning title=Sovereign MCP Auditor::Some MCP config files could not be read; the scan log names them." ;;
+          *) echo "::error title=Sovereign MCP Auditor::The scan did not run (exit code ${EXIT_CODE}). See the log above."; exit 1 ;;
+        esac

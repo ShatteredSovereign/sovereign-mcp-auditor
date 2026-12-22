@@ -2,37 +2,133 @@
  * @file cliArgs.ts
  * @description Parse the CLI's command line. Pure, so every form is tested.
  *
- *   sovereign-mcp-auditor scan [--workspace <dir>] [--json] [--no-global]
+ *   sovereign-mcp-auditor scan [--workspace <dir>] [--format text|json|sarif] [--fail-on <level>]
+ *                              [--sarif-root <dir>] [--json] [--no-global]
  *   sovereign-mcp-auditor --help | --version
  *   sovereign-mcp-auditor feedback ...   (handled in cli.ts; see feedbackCli.ts)
  */
 
+export const FORMATS = ["text", "json", "sarif"] as const;
+export type OutputFormat = (typeof FORMATS)[number];
+
+/** The lowest risk level that makes `scan` exit 1. `none` never does. */
+export const FAIL_LEVELS = ["critical", "high", "medium", "none"] as const;
+export type FailOn = (typeof FAIL_LEVELS)[number];
+
 export type CliCommand =
-  | { readonly kind: "scan"; readonly workspace?: string; readonly json: boolean; readonly includeGlobal: boolean }
+  | {
+      readonly kind: "scan";
+      readonly workspace?: string;
+      readonly format: OutputFormat;
+      readonly failOn: FailOn;
+      /** Folder SARIF file paths are relative to; the workspace when absent. */
+      readonly sarifRoot?: string;
+      readonly includeGlobal: boolean;
+    }
   | { readonly kind: "help" }
   | { readonly kind: "version" }
   | { readonly kind: "error"; readonly message: string };
 
-export const USAGE = `Usage: sovereign-mcp-auditor scan [--workspace <dir>] [--json] [--no-global]
+export const USAGE = `Usage: sovereign-mcp-auditor scan [--workspace <dir>] [--format text|json|sarif] [--fail-on <level>] [--no-global]
 
 Finds the MCP server configs of Cursor, VS Code, Claude Desktop, Claude Code,
 Windsurf, Devin, OpenClaw and Hermes Agent, and statically scans each local
 server's source for risky capabilities. Read-only: it never writes a file.
 
 Options:
-  --workspace <dir>  Project folder whose workspace configs to read (default: current folder)
-  --json             Print the report as JSON
-  --no-global        Read only the workspace's files, not user-level or system files
-  -h, --help         Show this help
-  -v, --version      Show the version
+  --workspace <dir>   Project folder whose workspace configs to read (default: current folder)
+  --format <format>   text (default), json, or sarif (SARIF 2.1.0, for GitHub code scanning and other viewers)
+  --json              Same as --format json
+  --fail-on <level>   Exit 1 at this risk level or worse: critical, high (default), medium or none
+  --sarif-root <dir>  With --format sarif: the folder file paths are relative to (default: the workspace)
+  --no-global         Read only the workspace's files, not user-level or system files
+  -h, --help          Show this help
+  -v, --version       Show the version
 
-Exit codes: 0 nothing critical or high, 1 critical or high finding,
+Exit codes: 0 nothing at or above --fail-on, 1 a finding at or above it,
 2 usage error, 3 some config files could not be read.
 
 sovereign-mcp-auditor feedback [options]
   Report a bug or request a feature: drafts it, removes secrets and personal paths,
   and opens a pre-filled GitHub issue for you to review and submit.
   Run sovereign-mcp-auditor feedback --help for the options.`;
+
+/** What the options collected so far; `parseScanOptions` fills it in. */
+interface ScanDraft {
+  workspace?: string;
+  format?: OutputFormat;
+  failOn?: FailOn;
+  sarifRoot?: string;
+  includeGlobal: boolean;
+}
+
+type Step = { error: string } | { next: number };
+
+/** An option that takes a value: how to name it in messages and where the value goes. */
+const VALUE_OPTIONS: Readonly<Record<string, { needs: string; set: (draft: ScanDraft, value: string) => string | undefined }>> = {
+  "--workspace": {
+    needs: "a folder",
+    set: (d, v) => (d.workspace !== undefined ? "--workspace given twice" : void (d.workspace = v)),
+  },
+  "--sarif-root": {
+    needs: "a folder",
+    set: (d, v) => (d.sarifRoot !== undefined ? "--sarif-root given twice" : void (d.sarifRoot = v)),
+  },
+  "--format": {
+    needs: `one of ${FORMATS.join(", ")}`,
+    set: (d, v) => {
+      if (!(FORMATS as readonly string[]).includes(v)) return `--format must be one of ${FORMATS.join(", ")}, not '${v}'`;
+      return setFormat(d, v as OutputFormat);
+    },
+  },
+  "--fail-on": {
+    needs: `one of ${FAIL_LEVELS.join(", ")}`,
+    set: (d, v) => {
+      if (!(FAIL_LEVELS as readonly string[]).includes(v)) return `--fail-on must be one of ${FAIL_LEVELS.join(", ")}, not '${v}'`;
+      return d.failOn !== undefined ? "--fail-on given twice" : void (d.failOn = v as FailOn);
+    },
+  },
+};
+
+/** `--json` and `--format` may repeat the same choice, never disagree. */
+function setFormat(draft: ScanDraft, format: OutputFormat): string | undefined {
+  if (draft.format !== undefined && draft.format !== format) return `conflicting output formats '${draft.format}' and '${format}'`;
+  draft.format = format;
+  return undefined;
+}
+
+function parseOption(rest: readonly string[], i: number, draft: ScanDraft): Step {
+  const arg = rest[i];
+  if (arg === "--json") {
+    const error = setFormat(draft, "json");
+    return error ? { error } : { next: i + 1 };
+  }
+  if (arg === "--no-global") {
+    draft.includeGlobal = false;
+    return { next: i + 1 };
+  }
+  const eq = arg.indexOf("=");
+  const name = eq === -1 ? arg : arg.slice(0, eq);
+  const option = Object.prototype.hasOwnProperty.call(VALUE_OPTIONS, name) ? VALUE_OPTIONS[name] : undefined;
+  if (!option) return { error: `unknown option '${arg}'` };
+  const inline = eq !== -1;
+  const value = inline ? arg.slice(eq + 1) : rest[i + 1];
+  if (!value || (!inline && value.startsWith("--"))) return { error: `${name} needs ${option.needs}` };
+  const error = option.set(draft, value);
+  return error ? { error } : { next: i + (inline ? 1 : 2) };
+}
+
+function parseScanOptions(rest: readonly string[]): CliCommand {
+  const draft: ScanDraft = { includeGlobal: true };
+  for (let i = 0; i < rest.length; ) {
+    const step = parseOption(rest, i, draft);
+    if ("error" in step) return { kind: "error", message: step.error };
+    i = step.next;
+  }
+  const format = draft.format ?? "text";
+  if (draft.sarifRoot !== undefined && format !== "sarif") return { kind: "error", message: "--sarif-root only applies to --format sarif" };
+  return { kind: "scan", workspace: draft.workspace, format, failOn: draft.failOn ?? "high", sarifRoot: draft.sarifRoot, includeGlobal: draft.includeGlobal };
+}
 
 /** Parse `argv` (without the node and script paths). */
 export function parseCliArgs(argv: readonly string[]): CliCommand {
@@ -42,20 +138,5 @@ export function parseCliArgs(argv: readonly string[]): CliCommand {
   if (argv.includes("-v") || argv.includes("--version")) return { kind: "version" };
   const [command, ...rest] = argv;
   if (command !== "scan") return { kind: "error", message: `unknown command '${command}'` };
-
-  let workspace: string | undefined;
-  let json = false;
-  let includeGlobal = true;
-  for (let i = 0; i < rest.length; i++) {
-    const arg = rest[i];
-    if (arg === "--json") json = true;
-    else if (arg === "--no-global") includeGlobal = false;
-    else if (arg === "--workspace" || arg.startsWith("--workspace=")) {
-      const value = arg === "--workspace" ? rest[++i] : arg.slice("--workspace=".length);
-      if (!value || (arg === "--workspace" && value.startsWith("--"))) return { kind: "error", message: "--workspace needs a folder" };
-      if (workspace !== undefined) return { kind: "error", message: "--workspace given twice" };
-      workspace = value;
-    } else return { kind: "error", message: `unknown option '${arg}'` };
-  }
-  return { kind: "scan", workspace, json, includeGlobal };
+  return parseScanOptions(rest);
 }
