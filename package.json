@@ -1,7 +1,7 @@
 {
   "name": "sovereign-mcp-auditor",
   "displayName": "Sovereign MCP Auditor",
-  "description": "See what your AI tools do over MCP in VS Code and Grok Build: a traffic inspector, latency and error monitoring, and a read-only scan of MCP configs from 8 AI tools.",
+  "description": "MCP security audit for VS Code and Grok Build: inspect MCP traffic, latency and errors, and run a read-only scan of MCP configs and local server source from 8 AI tools.",
   "version": "0.3.0",
   "publisher": "TylerTolbert",
   "license": "MIT",
@@ -17,7 +17,7 @@
   "categories": [
     "Debuggers",
     "AI",
-    "Other"
+    "Linters"
   ],
   "keywords": [
     "mcp",
@@ -33,7 +33,10 @@
     "vscode",
     "grok build",
     "claude",
-    "windsurf"
+    "windsurf",
+    "mcp security",
+    "mcp inspector",
+    "claude code"
   ],
   "repository": {
     "type": "git",

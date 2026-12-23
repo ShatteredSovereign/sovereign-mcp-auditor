@@ -14,6 +14,9 @@
 - `check-update [--json]` CLI subcommand: asks the npm registry once whether a newer version is published, and prints the upgrade command when one is. It is manual only: nothing checks for updates on startup or in the background, and every other command stays offline. A package that is not on npm is reported as not published (exit 0); offline, a timeout (5 seconds) or an unusable response exits 2 with a short message and no stack trace.
 
 ### Changed
+- Package metadata for the next release: the description leads with `MCP security audit`, keywords add `mcp security`, `mcp inspector` and `claude code`, and the Marketplace category `Other` is replaced by `Linters`.
+- README: the opening line leads with `MCP security audit for VS Code and Grok Build`, and the `More from Tyler` list gives each sibling repository a one-line description.
+- `llms.txt`: adds When to use, When not to use, a quickstart line, CLI flags and exit codes, and sibling packages.
 
 - Grok Build is named instead of Cursor in the CLI help, the README and the GitHub Pages site, because Grok Build reads `.cursor/mcp.json`. The internal source names (`cursor-mcp`, `cursor-global`) are unchanged, but the harness label in JSON and SARIF output, and SARIF partialFingerprints (which include the harness), change from "Cursor" to "Grok Build".
 - Marketplace and npm metadata: new description, keywords (vscode, grok build, claude, windsurf), qna link to GitHub issues, capabilities for untrusted and virtual workspaces, CI and license badges, `"type": "commonjs"` and a git+https repository URL (the publint suggestions).
