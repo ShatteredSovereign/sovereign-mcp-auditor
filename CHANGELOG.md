@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- GitHub Action: the top-level description in `action.yml` is shortened to under 125 characters, because GitHub Marketplace rejected publishing v0.3.0 with "Description must be less than 125 characters." A unit test fails if the description reaches 125 characters again. The v0.3.0 tag is unchanged.
+
 ### Added
 
 - The GitHub Pages site now serves `llms.txt` at `/sovereign-mcp-auditor/llms.txt` (a copy of the root `llms.txt`), linked from the page footer. A test fails if the copy drifts from the root file.
