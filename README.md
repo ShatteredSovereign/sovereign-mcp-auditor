@@ -55,22 +55,22 @@ You need VS Code 1.85+ or a compatible editor such as Grok Build, VSCodium or Wi
 
 ### Option 1: install the latest release
 
-Download the `.vsix` with the [GitHub CLI](https://cli.github.com) (or with `curl`, replacing `0.3.0` with the version on the Releases page):
+Download the `.vsix` with the [GitHub CLI](https://cli.github.com) (or with `curl`, replacing `0.3.1` with the version on the Releases page):
 
 ```sh
 gh release download --repo ShatteredSovereign/sovereign-mcp-auditor --pattern '*.vsix'
 # or, without gh:
-curl -LO https://github.com/ShatteredSovereign/sovereign-mcp-auditor/releases/download/v0.3.0/sovereign-mcp-auditor-0.3.0.vsix
+curl -LO https://github.com/ShatteredSovereign/sovereign-mcp-auditor/releases/download/v0.3.1/sovereign-mcp-auditor-0.3.1.vsix
 ```
 
 Install it from the same folder:
 
 ```sh
 # Cursor
-cursor --install-extension sovereign-mcp-auditor-0.3.0.vsix
+cursor --install-extension sovereign-mcp-auditor-0.3.1.vsix
 
 # VS Code
-code --install-extension sovereign-mcp-auditor-0.3.0.vsix
+code --install-extension sovereign-mcp-auditor-0.3.1.vsix
 ```
 
 Use the real file name if the release is newer. If the `cursor` or `code` command is not found, run **Extensions: Install from VSIX…** from the Command Palette and pick the file, or use the **Shell Command: Install … command in PATH** entry to add the command.
@@ -87,7 +87,7 @@ npm run package
 cursor --install-extension sovereign-mcp-auditor-*.vsix   # or: code --install-extension ...
 ```
 
-`npm run package` compiles the extension and writes `sovereign-mcp-auditor-<version>.vsix` in the folder. The version is the one in `package.json` (currently 0.3.0).
+`npm run package` compiles the extension and writes `sovereign-mcp-auditor-<version>.vsix` in the folder. The version is the one in `package.json` (currently 0.3.1).
 
 ### Turn it on
 
@@ -177,7 +177,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: ShatteredSovereign/sovereign-mcp-auditor@v0.3.0   # or pin a full commit SHA
+      - uses: ShatteredSovereign/sovereign-mcp-auditor@v0.3.1   # or pin a full commit SHA
         with:
           fail-on: high          # critical | high | medium | none
           path: .                # the folder whose MCP configs are scanned
