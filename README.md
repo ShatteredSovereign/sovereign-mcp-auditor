@@ -134,6 +134,24 @@ What the report shows and leaves out:
 - Server names, paths and snippets are printed with ANSI escapes, bidi controls and invisible characters shown as visible markers, so a hostile config cannot rewrite your terminal. A name with hidden or look-alike characters (a Cyrillic letter in a Latin word, say) is flagged.
 - A server from a **workspace** file whose source lies outside the workspace (after following links) is shown as not scanned. A workspace config file that is itself a link to somewhere outside the workspace is not read. A cloned repository, or a pull request in CI, cannot point the scanner at other files on the machine this way. User-level files are your own, so they are followed.
 
+## Check for a newer version (`check-update`)
+
+```sh
+sovereign-mcp-auditor check-update          # human-readable
+sovereign-mcp-auditor check-update --json   # machine-readable
+```
+
+This is the only time the command-line tool looks for updates, and it happens only when you run this command. It makes one read-only HTTPS request to `https://registry.npmjs.org/sovereign-mcp-auditor/latest`, gives up after 5 seconds, and installs nothing. No command checks for updates on startup or in the background, `scan`, `audit-log` and `feedback` stay offline, and nothing is sent beyond the package name in the URL.
+
+| Result | Output | Exit code |
+| --- | --- | --- |
+| Up to date | `sovereign-mcp-auditor <version> is up to date.` (or a note when your copy is newer than npm's `latest`) | 0 |
+| Update available | Current version, latest version, `npm install -g sovereign-mcp-auditor@latest` and `npx sovereign-mcp-auditor@latest` | 0 |
+| Not published on npm | Says no published version was found | 0 |
+| Offline, timeout, or an unusable registry response | `Could not check for updates: ...` on standard error, no stack trace | 2 |
+
+`--json` prints `{ package, currentVersion, latestVersion, updateAvailable, status, upgradeCommand?, error? }` on standard output, with `status` one of `up-to-date`, `update-available`, `unpublished` or `error`, and `latestVersion` `null` when unknown. Wrong arguments exit 2.
+
 ## SARIF output and the GitHub Action
 
 `--format sarif` prints a [SARIF 2.1.0](https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html) log, which GitHub code scanning, the VS Code SARIF viewer and most CI dashboards read. The output validates against the official SARIF 2.1.0 JSON schema.

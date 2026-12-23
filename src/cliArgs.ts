@@ -56,7 +56,11 @@ sovereign-mcp-auditor audit-log <file-or-dir> [options]
 sovereign-mcp-auditor feedback [options]
   Report a bug or request a feature: drafts it, removes secrets and personal paths,
   and opens a pre-filled GitHub issue for you to review and submit.
-  Run sovereign-mcp-auditor feedback --help for the options.`;
+  Run sovereign-mcp-auditor feedback --help for the options.
+
+sovereign-mcp-auditor check-update [--json]
+  Ask the npm registry once whether a newer version is published. Manual only:
+  nothing checks for updates on its own, and no other command uses the network.`;
 
 /** What the options collected so far; `parseScanOptions` fills it in. */
 interface ScanDraft {
