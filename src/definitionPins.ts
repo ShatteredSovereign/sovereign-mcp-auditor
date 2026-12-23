@@ -142,7 +142,7 @@ function compareTools(before: Record<string, string>, after: Record<string, stri
     const was = before[tool];
     const now = after[tool];
     if (was === now) continue;
-    if (was === undefined) changes.push({ tool, kind: "added", fields: [], after: now });
+    if (was === undefined) changes.push({ tool, kind: "added", fields: [], ...(now !== undefined ? { after: now } : {}) });
     else if (now === undefined) changes.push({ tool, kind: "removed", fields: [], before: was });
     else changes.push({ tool, kind: "modified", fields: changedFields(was, now), before: was, after: now });
   }

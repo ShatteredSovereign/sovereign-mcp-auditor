@@ -84,7 +84,7 @@ describe("CLI audit-log subcommand", () => {
     expect(jsonRes.code).toBe(0);
     const parsed = JSON.parse(jsonRes.stdout) as { count: number; records: AuditLogRecord[] };
     expect(parsed.count).toBe(1);
-    expect(parsed.records[0].tool).toBe("post_message");
+    expect(parsed.records[0]?.tool).toBe("post_message");
 
     const csvRes = await runCli(["audit-log", file, "--format", "csv"], dir);
     expect(csvRes.code).toBe(0);

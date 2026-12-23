@@ -77,7 +77,7 @@ function stripComment(line: string): string {
       else if (ch === quote) quote = null;
     } else if (ch === "#" && (i === 0 || line[i - 1] === " " || line[i - 1] === "\t")) {
       return line.slice(0, i);
-    } else if ((ch === '"' || ch === "'") && (i === 0 || /[\s[{,:-]/.test(line[i - 1]))) {
+    } else if ((ch === '"' || ch === "'") && (i === 0 || /[\s[{,:-]/.test(line.charAt(i - 1)))) {
       quote = ch;
     }
   }
@@ -90,7 +90,7 @@ function toLines(text: string): Line[] {
   const lines: Line[] = [];
   let seenContent = false;
   for (let i = 0; i < raw.length; i++) {
-    const content = stripComment(raw[i]).trimEnd();
+    const content = stripComment(raw[i] ?? "").trimEnd();
     const body = content.trimStart();
     if (body === "") continue;
     const lead = content.slice(0, content.length - body.length);
@@ -145,7 +145,7 @@ function decodeQuoted(raw: string, line: number): string {
       out += body[i];
       continue;
     }
-    const code = body[++i];
+    const code = body.charAt(++i);
     const length = HEX_ESCAPE_LENGTH[code];
     if (length) {
       const hex = body.slice(i + 1, i + 1 + length);
@@ -212,7 +212,7 @@ class FlowReader {
     }
     if (ch !== undefined && "&*!|>".includes(ch)) throw new SectionError(`'${ch}' (anchors, aliases, tags, block scalars) is not read`, this.line);
     const start = this.pos;
-    while (this.pos < this.text.length && !",[]{}".includes(this.text[this.pos]) && !this.atColon()) this.pos++;
+    while (this.pos < this.text.length && !",[]{}".includes(this.text.charAt(this.pos)) && !this.atColon()) this.pos++;
     return resolvePlain(this.text.slice(start, this.pos).trim());
   }
 
@@ -269,12 +269,14 @@ class BlockReader {
 
   readSection(): Record<string, unknown> {
     const value = this.readMapping(0);
-    if (this.pos < this.lines.length) throw new SectionError("Unexpected indentation", this.lines[this.pos].line);
+    const trailing = this.lines[this.pos];
+    if (trailing !== undefined) throw new SectionError("Unexpected indentation", trailing.line);
     return value;
   }
 
   private current(): Line {
     const line = this.lines[this.pos];
+    if (line === undefined) throw new SectionError("Unexpected end of section", 0);
     if (line.tab) throw new SectionError("Tabs in indentation are not read", line.line);
     return line;
   }
@@ -302,7 +304,7 @@ class BlockReader {
 
   private readMapping(indent: number): Record<string, unknown> {
     const result: Record<string, unknown> = {};
-    while (this.pos < this.lines.length && this.lines[this.pos].indent === indent && !isSequenceItem(this.lines[this.pos].content)) {
+    while (this.pos < this.lines.length && this.lines[this.pos]?.indent === indent && !isSequenceItem(this.lines[this.pos]?.content ?? "")) {
       const { content, line } = this.current();
       const colon = keyColon(content);
       if (colon === -1) throw new SectionError(content.startsWith("? ") ? "Complex keys are not read" : "Expected 'key: value'", line);
@@ -323,7 +325,7 @@ class BlockReader {
 
   private readSequence(indent: number): unknown[] {
     const items: unknown[] = [];
-    while (this.pos < this.lines.length && this.lines[this.pos].indent === indent && isSequenceItem(this.lines[this.pos].content)) {
+    while (this.pos < this.lines.length && this.lines[this.pos]?.indent === indent && isSequenceItem(this.lines[this.pos]?.content ?? "")) {
       const { content, line, tab } = this.current();
       const rest = content.slice(1).trimStart();
       if (rest === "") {
@@ -382,10 +384,11 @@ export function parseYamlSubset(text: string): Record<string, unknown> {
   let start = 0;
   while (start < lines.length) {
     const head = lines[start];
+    if (head === undefined) break;
     if (head.indent !== 0) throw new YamlSubsetError("Expected a top-level 'key:' line", head.line);
     let end = start + 1;
     // A section runs to the next top-level key; `- item` lines at column 0 still belong to it.
-    while (end < lines.length && (lines[end].indent > 0 || isSequenceItem(lines[end].content))) end++;
+    while (end < lines.length && ((lines[end]?.indent ?? 0) > 0 || isSequenceItem(lines[end]?.content ?? ""))) end++;
     const section = lines.slice(start, end);
     const colon = keyColon(head.content);
     if (colon === -1 || isSequenceItem(head.content)) throw new YamlSubsetError("The top level is not a mapping of 'key:' lines", head.line);

@@ -52,7 +52,7 @@ describe("readConfigAt", () => {
     const location = at("settings.json", JSON.stringify({ mcp: { servers: {} }, mcpServers: { a: { command: "x" } } }), {
       serverMaps: [["mcp", "servers"], ["mcp.servers"], ["mcpServers"]],
     });
-    expect(readConfigAt(location)?.servers[0].path).toEqual(["mcpServers", "a"]);
+    expect(readConfigAt(location)?.servers[0]?.path).toEqual(["mcpServers", "a"]);
   });
 
   it("returns null for a missing file or one with no servers, without a problem", () => {
@@ -66,7 +66,7 @@ describe("readConfigAt", () => {
     const problems: ConfigProblem[] = [];
     expect(readConfigAt(at("bad.json", '{ "servers": '), problems)).toBeNull();
     expect(problems).toHaveLength(1);
-    expect(problems[0].reason).toMatch(/not valid JSON/);
+    expect(problems[0]?.reason).toMatch(/not valid JSON/);
   });
 });
 
@@ -92,7 +92,7 @@ describe("readConfigAt for other harnesses", () => {
     expect(summary(user)).toEqual([["user", "stdio", "u"]]);
     const local = readConfigAt({ ...at("claude.json", text, harness("claude-code-local")), projectKey: { path: "/w/proj/", caseInsensitive: false } });
     expect(summary(local)).toEqual([["mine", "stdio", "m"]]);
-    expect(local?.servers[0].path).toEqual(["projects", "/w/proj", "mcpServers", "mine"]);
+    expect(local?.servers[0]?.path).toEqual(["projects", "/w/proj", "mcpServers", "mine"]);
     expect(readConfigAt({ ...at("claude.json", text, harness("claude-code-local")), projectKey: { path: "/w/none", caseInsensitive: false } })).toBeNull();
   });
 
@@ -133,7 +133,7 @@ describe("readConfigAt for other harnesses", () => {
   it("reports a Hermes mcp_servers section that uses YAML it does not read", () => {
     const problems: ConfigProblem[] = [];
     expect(readConfigAt(at("config.yaml", "mcp_servers:\n  a: &x {command: node}\n  b: *x\n", harness("hermes")), problems)).toBeNull();
-    expect(problems[0].reason).toMatch(/YAML the auditor does not read.*Anchors/);
+    expect(problems[0]?.reason).toMatch(/YAML the auditor does not read.*Anchors/);
   });
 });
 
@@ -151,7 +151,7 @@ describe("readConfigAt with hostile or odd files", () => {
   it("records a problem, not a crash, for deeply nested JSON", () => {
     const problems: ConfigProblem[] = [];
     expect(readConfigAt(at("deep.json", '{"servers":' + "[".repeat(100_000)), problems)).toBeNull();
-    expect(problems[0].reason).toMatch(/Nested more than/);
+    expect(problems[0]?.reason).toMatch(/Nested more than/);
   });
 
   it("records a problem for a folder, and for a file over the size cap, without reading it", () => {
@@ -175,7 +175,7 @@ describe("readConfigAt with hostile or odd files", () => {
     fs.symlinkSync(outside, link);
     const problems: ConfigProblem[] = [];
     expect(readConfigAt({ source: "vscode-mcp", scope: "workspace", filePath: link, label: "l", serverMaps: [["servers"]], confineTo: workspace }, problems)).toBeNull();
-    expect(problems[0].reason).toMatch(/outside the workspace/);
+    expect(problems[0]?.reason).toMatch(/outside the workspace/);
     // A link that stays inside the workspace is fine.
     const inside = path.join(workspace, "real.json");
     fs.copyFileSync(outside, inside);

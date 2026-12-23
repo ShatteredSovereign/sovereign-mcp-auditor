@@ -93,7 +93,7 @@ export function scanSource(content: string, language: SourceLanguage, filePath?:
     if (seen.has(key)) return;
     seen.add(key);
     const snippet = finding.line ? lines[finding.line - 1]?.trim().slice(0, 120) : undefined;
-    findings.push({ ...finding, file: filePath, snippet });
+    findings.push({ ...finding, ...(filePath !== undefined ? { file: filePath } : {}), ...(snippet !== undefined ? { snippet } : {}) });
   };
 
   for (const check of DANGER_PATTERNS) {
@@ -129,10 +129,10 @@ function withCombinations(findings: StaticFinding[], filePath?: string): StaticF
   for (const rule of COMBINATION_RULES) {
     const [a, b] = rule.all.map(linesOf);
     // At most MAX_FINDINGS_PER_RULE lines each, so the pairwise check stays small.
-    const line = a.find((x) => b.some((y) => Math.abs(x - y) <= COMBINATION_LINE_SPAN));
+    const line = a && b ? a.find((x) => b.some((y) => Math.abs(x - y) <= COMBINATION_LINE_SPAN)) : undefined;
     if (line === undefined) continue;
     const snippet = findings.find((f) => f.category === rule.all[0] && f.line === line)?.snippet;
-    findings.push({ severity: rule.severity, category: rule.category, description: rule.description, file: filePath, line, snippet });
+    findings.push({ severity: rule.severity, category: rule.category, description: rule.description, ...(filePath !== undefined ? { file: filePath } : {}), line, ...(snippet !== undefined ? { snippet } : {}) });
   }
   return findings;
 }
@@ -146,7 +146,7 @@ function lineFinder(code: string): (offset: number) => number {
     let hi = lineStarts.length - 1;
     while (lo < hi) {
       const mid = (lo + hi + 1) >> 1;
-      if (lineStarts[mid] <= offset) lo = mid;
+      if ((lineStarts[mid] ?? 0) <= offset) lo = mid;
       else hi = mid - 1;
     }
     return lo + 1;
@@ -259,8 +259,8 @@ export function analyzeServerSource(serverName: string, sourcePath: string): Sta
     findings: allFindings,
     summary,
     riskLevel,
-    reason: unreadable.length > 0 ? `not read: ${unreadable.slice(0, 5).join(", ")}${unreadable.length > 5 ? ", ..." : ""}` : undefined,
-    incompleteFiles: incomplete.length > 0 ? incomplete : undefined,
+    ...(unreadable.length > 0 ? { reason: `not read: ${unreadable.slice(0, 5).join(", ")}${unreadable.length > 5 ? ", ..." : ""}` } : {}),
+    ...(incomplete.length > 0 ? { incompleteFiles: incomplete } : {}),
   };
 }
 
@@ -288,9 +288,11 @@ export function formatFindingsAsMarkdown(result: StaticAnalysisResult): string {
   }
 
   for (const [category, findings] of byCategory) {
-    const icon = { critical: "🔴", high: "🟠", medium: "🟡", info: "ℹ️" }[findings[0].severity];
+    const first = findings[0];
+    if (!first) continue;
+    const icon = { critical: "🔴", high: "🟠", medium: "🟡", info: "ℹ️" }[first.severity];
     lines.push(`### ${icon} ${category} (${findings.length})`);
-    lines.push(findings[0].description);
+    lines.push(first.description);
     for (const f of findings.slice(0, 3)) {
       if (f.file && f.line) {
         lines.push(`- \`${path.basename(f.file)}:${f.line}\` — \`${f.snippet ?? ""}\``);

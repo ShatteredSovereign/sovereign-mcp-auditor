@@ -188,8 +188,8 @@ class RuleBook {
       const severity = SECURITY_SEVERITY[worst];
       return {
         id,
-        name: text.name,
-        shortDescription: { text: text.summary },
+        name: text?.name ?? id,
+        shortDescription: { text: text?.summary ?? id },
         help: { text: HELP },
         helpUri: `${REPO_URL}#command-line-scan`,
         defaultConfiguration: { level: LEVEL[worst] },

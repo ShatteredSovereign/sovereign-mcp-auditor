@@ -38,5 +38,12 @@ export default tseslint.config(
       complexity: ["error", 20],
       eqeqeq: "error",
     },
+  },
+  {
+    files: ["src/**/*.{ts,js}"],
+    ignores: ["src/**/*.test.ts"],
+    rules: {
+      "max-lines-per-function": ["error", { max: 90, skipBlankLines: true, skipComments: true }],
+    },
   }
 );

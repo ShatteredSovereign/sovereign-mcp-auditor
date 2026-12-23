@@ -19,8 +19,8 @@ function bigReport(servers: number, perServer: number): ScanReport {
     riskLevel: "high",
     summary: "s",
     findings: Array.from({ length: perServer }, (_, f) => ({
-      severity: (["critical", "high", "medium", "info"] as const)[f % 4],
-      category: CATEGORIES[f % CATEGORIES.length],
+      severity: (["critical", "high", "medium", "info"] as const)[f % 4] ?? "info",
+      category: CATEGORIES[f % CATEGORIES.length] ?? "shell-execution",
       description: "Runs other programs (child_process) — can run arbitrary system commands",
       file: `/repo/servers/s${s}/dir${f % 50}/file${f}.js`,
       line: f + 1,
@@ -34,8 +34,8 @@ describe("sarif stress", () => {
   it("serializes 100,000 findings, 2,000 of them identical, in a few seconds and bounded memory", () => {
     const report = bigReport(100, 1000);
     // The same finding repeated: the occurrence counter must not make this quadratic.
-    const clones = report.configs[0].servers[0].findings[0];
-    (report.configs[0].servers[1].findings as unknown[]).push(...Array.from({ length: 2000 }, () => clones));
+    const clones = report.configs[0]?.servers[0]?.findings[0];
+    (report.configs[0]?.servers[1]?.findings as unknown[])?.push(...Array.from({ length: 2000 }, () => clones));
     global.gc?.();
     const heapBefore = process.memoryUsage().heapUsed;
     const started = performance.now();

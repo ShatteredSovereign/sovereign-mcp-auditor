@@ -158,14 +158,16 @@ describe("scan --format sarif", () => {
     expect(code).toBe(1);
     expect(err).toBe("");
     expect(log.version).toBe("2.1.0");
-    const { results, tool } = log.runs[0];
+    const run0 = log.runs[0];
+    if (!run0) throw new Error("expected SARIF run");
+    const { results, tool } = run0;
     expect(results.length).toBeGreaterThanOrEqual(2);
     expect(results.map((r) => r.ruleId)).toContain("mcp-auditor/shell-execution");
     expect(tool.driver.rules.map((r) => r.id)).toEqual([...new Set(results.map((r) => r.ruleId))]);
-    for (const result of results) expect(result.locations[0].physicalLocation?.artifactLocation.uri).toBe("server.js");
+    for (const result of results) expect(result.locations[0]?.physicalLocation?.artifactLocation.uri).toBe("server.js");
     const exec = results.find((r) => r.ruleId === "mcp-auditor/shell-execution");
     expect(exec?.level).toBe("error");
-    expect(exec?.locations[0].physicalLocation?.region?.startLine).toBe(2);
+    expect(exec?.locations[0]?.physicalLocation?.region?.startLine).toBe(2);
   });
 
   it("never carries env values, arguments, URL queries, account data or the credential itself", async () => {
@@ -179,7 +181,7 @@ describe("scan --format sarif", () => {
     fs.rmSync(path.join(workspace, ".mcp.json"));
     const { code, log } = await sarif("--no-global");
     expect(code).toBe(0);
-    expect(log.runs[0].results).toEqual([]);
+    expect(log.runs[0]?.results).toEqual([]);
   });
 
   it("follows --fail-on for the exit code and leaves the log the same", async () => {
@@ -192,7 +194,7 @@ describe("scan --format sarif", () => {
 
   it("makes paths relative to --sarif-root, which may be above the workspace", async () => {
     const { log } = await sarif("--no-global", "--sarif-root", "..");
-    expect(log.runs[0].results[0].locations[0].physicalLocation?.artifactLocation.uri).toBe("proj/server.js");
+    expect(log.runs[0]?.results[0]?.locations[0]?.physicalLocation?.artifactLocation.uri).toBe("proj/server.js");
   });
 
   it("names no file when the root does not contain it, rather than a path outside the root", async () => {

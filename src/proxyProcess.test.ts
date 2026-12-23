@@ -424,8 +424,8 @@ describe("mcpProxy.js", () => {
       ["response", "server", undefined],
     ]);
     const listed = traffic[3];
-    expect(listed.type === "response" && listed.result).toMatchObject({ tools: [{ name: "add" }] });
-    expect(listed.type === "response" && listed.entryId).toBe(traffic[0].type === "request" && traffic[0].entryId);
+    expect(listed?.type === "response" && listed.result).toMatchObject({ tools: [{ name: "add" }] });
+    expect(listed?.type === "response" && listed.entryId).toBe(traffic[0]?.type === "request" && traffic[0].entryId);
   }, 20_000);
 
   it("keeps logging after a message nested too deeply to serialize", async () => {

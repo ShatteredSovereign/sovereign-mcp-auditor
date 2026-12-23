@@ -100,7 +100,7 @@ class Parser {
     const ch = this.text[this.pos];
     if (ch === "{" || ch === "[") return this.parseNested(ch);
     if (ch === '"') return this.parseString();
-    if (ch === "-" || (ch >= "0" && ch <= "9")) return this.parseNumber();
+    if (ch !== undefined && (ch === "-" || (ch >= "0" && ch <= "9"))) return this.parseNumber();
     for (const [word, value] of [["true", true], ["false", false], ["null", null]] as const) {
       if (this.text.startsWith(word, this.pos)) {
         const offset = this.pos;
@@ -244,7 +244,7 @@ export function findNode(root: JsoncNode, path: readonly string[]): JsoncNode | 
   for (const key of path) {
     if (!node || node.type !== "object") return undefined;
     const matches: readonly JsoncProperty[] = (node.properties ?? []).filter((p) => p.key === key);
-    node = matches.length > 0 ? matches[matches.length - 1].value : undefined;
+    node = matches[matches.length - 1]?.value;
   }
   return node;
 }

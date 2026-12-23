@@ -46,13 +46,14 @@ export function currentHost(): Host {
 
 /** Find and read the MCP configs for `options.workspaceRoot`. Never throws for a bad file; see {@link Discovery.problems}. */
 export function discoverMcpConfigs(options: DiscoveryOptions, host: Host = currentHost()): Discovery {
+  const appData = host.env["APPDATA"];
   const all = configLocations({
     platform: host.platform,
     home: host.home,
-    appData: host.env["APPDATA"],
+    ...(appData !== undefined ? { appData } : {}),
     env: host.env,
-    workspaceRoot: options.workspaceRoot,
-    userDir: options.userDir,
+    ...(options.workspaceRoot !== undefined ? { workspaceRoot: options.workspaceRoot } : {}),
+    ...(options.userDir !== undefined ? { userDir: options.userDir } : {}),
   });
   const searched = all.filter((l) => (options.includeGlobal !== false || l.scope === "workspace") && (!options.rewritableOnly || sourceInfo(l.source).rewritable));
   return { searched, ...readConfigs(searched) };

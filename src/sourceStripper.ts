@@ -70,7 +70,7 @@ function commentEnd(text: string, i: number, language: SourceLanguage): number {
 /** The quote that opens a string literal at `i`, if any. */
 function stringOpener(text: string, i: number, language: SourceLanguage): string | undefined {
   if (language === "python" && (text.startsWith('"""', i) || text.startsWith("'''", i))) return text.slice(i, i + 3);
-  const ch = text[i];
+  const ch = text.charAt(i);
   if (ch === '"') return ch;
   if (ch === "'" && language !== "rust") return ch; // In Rust, ' starts a char or a lifetime.
   if (ch === "`" && (language === "js" || language === "go")) return ch;
@@ -82,13 +82,13 @@ function isPythonFString(text: string, i: number): boolean {
   let j = i - 1;
   let hasF = false;
   let prefixLen = 0;
-  while (j >= 0 && prefixLen < 2 && /[rRuUbBfF]/.test(text[j])) {
+  while (j >= 0 && prefixLen < 2 && /[rRuUbBfF]/.test(text.charAt(j))) {
     if (text[j] === "f" || text[j] === "F") hasF = true;
     j -= 1;
     prefixLen += 1;
   }
   if (!hasF) return false;
-  return j < 0 || !/[\w$]/.test(text[j]);
+  return j < 0 || !/[\w$]/.test(text.charAt(j));
 }
 
 interface ScanOut {
@@ -114,7 +114,7 @@ function scanRange(text: string, start: number, language: SourceLanguage, out: S
       i = scanString(text, i, quote, language, out);
       continue;
     }
-    const ch = text[i];
+    const ch = text.charAt(i);
     if (stopAtBrace) {
       if (ch === "{") braceDepth += 1;
       else if (ch === "}") {
@@ -175,7 +175,7 @@ function scanString(text: string, start: number, quote: string, language: Source
       i = scanRange(text, i + 1, language, out, true);
       continue;
     }
-    const ch = text[i];
+    const ch = text.charAt(i);
     out.code.push(ch);
     out.noStrings.push(ch === "\n" ? "\n" : " ");
     i += 1;

@@ -97,7 +97,9 @@ function extractArgKeys(params: unknown): string[] {
   const keys = Object.keys(args as Record<string, unknown>);
   const out: string[] = [];
   for (let i = 0; i < keys.length && out.length < MAX_ARG_KEYS; i++) {
-    const clean = sanitizeField(keys[i], MAX_ARG_KEY_LENGTH).text;
+    const key = keys[i];
+    if (key === undefined) continue;
+    const clean = sanitizeField(key, MAX_ARG_KEY_LENGTH).text;
     if (clean.length > 0) out.push(clean);
   }
   return out;
@@ -255,7 +257,7 @@ export class PersistentAuditLog {
   private filePath: string;
   private maxFileSizeBytes: number;
   private maxFiles: number;
-  private readonly onWarning?: (message: string) => void;
+  private readonly onWarning: ((message: string) => void) | undefined;
   private currentBytes = -1;
   private readonly loggedIds = new Set<string>();
   private readonly warnedKeys = new Set<string>();

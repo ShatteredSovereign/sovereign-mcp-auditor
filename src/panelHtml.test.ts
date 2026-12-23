@@ -33,8 +33,9 @@ describe("panel page", () => {
 
   it("makes a fresh random nonce when none is given", () => {
     const nonce = (html: string) => /nonce="([^"]+)"/.exec(html)?.[1];
-    const a = page({ nonce: undefined });
-    const b = page({ nonce: undefined });
+    const { nonce: _unused, ...withoutNonce } = values;
+    const a = fillPanelTemplate(readPanelTemplate(root), withoutNonce);
+    const b = fillPanelTemplate(readPanelTemplate(root), withoutNonce);
     expect(nonce(a)).toMatch(/^[0-9a-f]{32}$/);
     expect(nonce(a)).not.toBe(nonce(b));
   });

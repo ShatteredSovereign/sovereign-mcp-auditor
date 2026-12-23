@@ -34,9 +34,10 @@ export async function auditServer(server: McpServerConfig, scope: ConfigScope, c
     return notScanned(server.name, where, server.transport === "unknown" ? "the transport is not one the auditor reads" : `a remote (${server.transport}) server has no local source`);
   }
   const raw = (server.raw ?? {}) as Record<string, unknown>;
+  const cwd = typeof raw["cwd"] === "string" ? raw["cwd"] : undefined;
   const pick = pickSourcePath(server.command, server.args ?? [], {
-    cwd: typeof raw["cwd"] === "string" ? raw["cwd"] : undefined,
-    workspaceRoot: context.workspaceRoot,
+    ...(cwd !== undefined ? { cwd } : {}),
+    ...(context.workspaceRoot !== undefined ? { workspaceRoot: context.workspaceRoot } : {}),
     platform: context.platform,
   });
   const commandLine = [server.command, ...(server.args ?? [])].join(" ");

@@ -107,6 +107,7 @@ export function scanArguments(args: unknown): ArgumentFinding[] {
     const entries = Object.keys(value);
     for (let i = entries.length - 1; i >= 0; i--) {
       const k = entries[i];
+      if (k === undefined) continue;
       budget -= k.length;
       const childPath = path ? `${path}.${k}` : k;
       if (k === "mcpServers") add(childPath, "mcp-config", "a pasted MCP client config", k);
@@ -123,7 +124,7 @@ function scanText(text: string, path: string, add: Add): void {
   const pem = PRIVATE_KEY.exec(text);
   if (pem) add(where, "private-key", "a private key", pem[0]);
   const url = URL_WITH_PASSWORD.exec(text);
-  if (url) add(where, "url-with-password", "a URL with a password", url[1]);
+  if (url && url[1] !== undefined) add(where, "url-with-password", "a URL with a password", url[1]);
   if (MCP_CONFIG.test(text)) add(where, "mcp-config", "a pasted MCP client config", "mcpServers");
   // A `.env` paste or a header line: `GITHUB_TOKEN=...`, `Authorization: Bearer ...`.
   for (const token of text.split(TOKEN_SPLIT)) {

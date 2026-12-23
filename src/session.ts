@@ -76,7 +76,8 @@ export function withFile(session: Session, file: SessionFile): Session {
   const others = session.files.filter((f) => path.resolve(f.path) !== path.resolve(file.path));
   // Keep the first backup taken for a file: it is the one without proxy entries.
   const previous = session.files.find((f) => path.resolve(f.path) === path.resolve(file.path));
-  return { ...session, files: [...others, { ...file, backupPath: previous?.backupPath ?? file.backupPath }] };
+  const backupPath = previous?.backupPath ?? file.backupPath;
+  return { ...session, files: [...others, { ...file, ...(backupPath !== undefined ? { backupPath } : {}) }] };
 }
 
 function parseSessionFile(value: unknown): SessionFile | null {
@@ -84,7 +85,7 @@ function parseSessionFile(value: unknown): SessionFile | null {
   const record = value as Record<string, unknown>;
   if (typeof record.path !== "string" || typeof record.writtenHash !== "string" || !isKnownSource(record.source)) return null;
   if (record.backupPath !== undefined && typeof record.backupPath !== "string") return null;
-  return { path: record.path, source: record.source, writtenHash: record.writtenHash, backupPath: record.backupPath as string | undefined };
+  return { path: record.path, source: record.source, writtenHash: record.writtenHash, ...(typeof record.backupPath === "string" ? { backupPath: record.backupPath } : {}) };
 }
 
 /** Parse a journal; null when it is not one this version wrote. */

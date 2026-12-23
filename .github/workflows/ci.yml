@@ -31,8 +31,8 @@ jobs:
         run: npm run check
       - name: Lint
         run: npm run lint
-      - name: Tests
-        run: npm test
+      - name: Tests & coverage
+        run: npm run test:coverage
       - name: Package check (vsce ls; fails on a missing proxy or a forbidden file)
         run: npm run check:package
       - name: CLI smoke (plain Node, no VS Code; read-only scan of a fixture workspace)

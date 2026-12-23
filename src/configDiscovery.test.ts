@@ -22,14 +22,14 @@ describe("discoverMcpConfigs", () => {
     write(path.join(host.home, ".claude.json"), "{ broken");
     const found = discoverMcpConfigs({ workspaceRoot: path.join(root, "ws") }, host);
     expect(found.problems).toHaveLength(1);
-    expect(found.problems[0].filePath).toBe(path.join(host.home, ".claude.json"));
+    expect(found.problems[0]?.filePath).toBe(path.join(host.home, ".claude.json"));
   });
 
   it("follows CLAUDE_CONFIG_DIR and HERMES_HOME from the host environment", () => {
     write(path.join(root, "cc", ".claude.json"), JSON.stringify({ mcpServers: { a: { command: "x" } } }));
     write(path.join(root, "hh", "config.yaml"), "mcp_servers:\n  b: {command: y}\n");
     const found = discoverMcpConfigs({}, { ...host, env: { CLAUDE_CONFIG_DIR: path.join(root, "cc"), HERMES_HOME: path.join(root, "hh") } });
-    expect(found.configs.map((c) => [c.source, c.servers[0].name])).toEqual([["claude-code-user", "a"], ["hermes", "b"]]);
+    expect(found.configs.map((c) => [c.source, c.servers[0]?.name])).toEqual([["claude-code-user", "a"], ["hermes", "b"]]);
   });
 
   it("with includeGlobal false looks only in the workspace", () => {

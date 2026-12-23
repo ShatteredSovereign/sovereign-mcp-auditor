@@ -67,7 +67,7 @@ export async function runScan(options: ScanOptions): Promise<ScanReport> {
   const host = options.host ?? currentHost();
   const discovery = discoverMcpConfigs(options, host);
   const counts: Record<RiskLevel, number> = { critical: 0, high: 0, medium: 0, clean: 0, "not-scanned": 0 };
-  const context = { workspaceRoot: options.workspaceRoot, platform: host.platform, confineWorkspaceSources: true };
+  const context = { ...(options.workspaceRoot !== undefined ? { workspaceRoot: options.workspaceRoot } : {}), platform: host.platform, confineWorkspaceSources: true };
   const scanner = options.scanner ?? createSourceScanner();
   // Many servers often start the same script; scan each source once per run.
   const cache = new Map<string, Promise<StaticAnalysisResult>>();
@@ -96,7 +96,7 @@ export async function runScan(options: ScanOptions): Promise<ScanReport> {
           riskLevel: result.riskLevel,
           // The analyzer's own not-scanned text mentions runtime monitoring, which the CLI does not do.
           summary: result.scanned ? result.summary : `Not scanned: ${result.reason ?? "unknown reason"}.`,
-          sourcePath: result.scanned ? result.sourcePath : undefined,
+          ...(result.scanned && result.sourcePath !== undefined ? { sourcePath: result.sourcePath } : {}),
           findings: result.findings.map(safeFinding),
         });
       }
@@ -107,7 +107,7 @@ export async function runScan(options: ScanOptions): Promise<ScanReport> {
   }
 
   return {
-    workspace: options.workspaceRoot,
+    ...(options.workspaceRoot !== undefined ? { workspace: options.workspaceRoot } : {}),
     searched: discovery.searched.map((l) => ({ harness: sourceInfo(l.source).harness, label: l.label, filePath: l.filePath })),
     configs,
     problems: discovery.problems,

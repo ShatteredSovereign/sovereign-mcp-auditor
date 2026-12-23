@@ -32,8 +32,8 @@ describe("rpcRouter", () => {
       ["request", "client", "tools/list", undefined],
       ["response", "client", "tools/list", "success"],
     ]);
-    expect(out[1].entryId).toBe(out[0].entryId);
-    expect(out[1].latencyMs).toBeGreaterThan(0);
+    expect(out[1]?.entryId).toBe(out[0]?.entryId);
+    expect(out[1]?.latencyMs).toBeGreaterThan(0);
   });
 
   it("does not mistake a server request that reuses a client id for the response (the 0.1.3 bug)", () => {
@@ -51,9 +51,9 @@ describe("rpcRouter", () => {
       ["response", "client", "tools/list"],
       ["response", "server", "sampling/createMessage"],
     ]);
-    expect(out[3].result).toEqual({ tools: [{ name: "add" }] });
-    expect(out[3].entryId).toBe(out[0].entryId);
-    expect(out[4].entryId).toBe(out[1].entryId);
+    expect(out[3]?.result).toEqual({ tools: [{ name: "add" }] });
+    expect(out[3]?.entryId).toBe(out[0]?.entryId);
+    expect(out[4]?.entryId).toBe(out[1]?.entryId);
   });
 
   it("keeps number and string ids apart", () => {
@@ -132,7 +132,7 @@ describe("rpcRouter", () => {
     const { out, send } = router();
     const big = "x".repeat(MAX_RAW_CHARS * 2);
     send("client", { id: 1, method: "tools/call", params: { big } });
-    expect((out[0].requestRaw as string).length).toBeLessThan(MAX_RAW_CHARS + 50);
-    expect((out[0].params as { big: string }).big).toHaveLength(big.length);
+    expect((out[0]?.requestRaw as string).length).toBeLessThan(MAX_RAW_CHARS + 50);
+    expect((out[0]?.params as { big: string }).big).toHaveLength(big.length);
   });
 });

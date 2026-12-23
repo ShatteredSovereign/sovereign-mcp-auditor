@@ -42,9 +42,9 @@ describe("listProcesses timeouts", () => {
     };
     await expect(listProcesses("win32", exec)).resolves.toEqual([{ pid: 4, ppid: 0 }, { pid: 8, ppid: 4 }]);
     expect(calls).toHaveLength(1);
-    expect(calls[0].file).toBe("powershell.exe");
-    expect(calls[0].args.slice(0, 3)).toEqual(["-NoProfile", "-NonInteractive", "-Command"]);
-    expect(calls[0].timeoutMs).toBe(PROCESS_LIST_TIMEOUT_MS.win32);
+    expect(calls[0]?.file).toBe("powershell.exe");
+    expect(calls[0]?.args.slice(0, 3)).toEqual(["-NoProfile", "-NonInteractive", "-Command"]);
+    expect(calls[0]?.timeoutMs).toBe(PROCESS_LIST_TIMEOUT_MS.win32);
     expect(PROCESS_LIST_TIMEOUT_MS.win32).toBeGreaterThanOrEqual(20_000);
     expect(PROCESS_LIST_TIMEOUT_MS.win32).toBeLessThanOrEqual(60_000); // still finite: a stuck PowerShell must be killed
   });

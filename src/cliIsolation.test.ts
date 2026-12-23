@@ -11,7 +11,7 @@ const IMPORT = /(?:^|\n)\s*(?:import|export)\s[^;]*?from\s+["']([^"']+)["']|requ
 
 function importsOf(file: string): string[] {
   const text = fs.readFileSync(file, "utf-8");
-  return [...text.matchAll(IMPORT)].map((m) => m[1] ?? m[2]);
+  return [...text.matchAll(IMPORT)].map((m) => m[1] ?? m[2] ?? "");
 }
 
 function moduleGraph(entry: string): { files: Set<string>; external: Set<string> } {

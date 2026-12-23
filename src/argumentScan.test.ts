@@ -82,8 +82,8 @@ describe("scanArguments", () => {
     const proto = JSON.parse(`{"__proto__": {"password": "correct-horse-battery"}}`);
     for (const value of [undefined, null, 42, "", [], cyclic, deep, proto, Symbol("x")]) expect(() => scanArguments(value)).not.toThrow();
     expect(scanArguments(cyclic)).toHaveLength(1);
-    expect(scanArguments(deep)[0].kind).toBe("github-token");
-    expect(scanArguments(proto)[0].kind).toBe("credential-field");
+    expect(scanArguments(deep)[0]?.kind).toBe("github-token");
+    expect(scanArguments(proto)[0]?.kind).toBe("credential-field");
   });
 
   it("stops after MAX_SCANNED_CHARS of text", () => {

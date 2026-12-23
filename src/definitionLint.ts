@@ -237,6 +237,7 @@ function collectStrings(tool: ToolDefinition): Collected {
       const keys = Object.keys(value);
       for (let i = keys.length - 1; i >= 0; i--) {
         const key = keys[i];
+        if (key === undefined) continue;
         const childPath = path ? `${path}.${key}` : key;
         if (path !== "") take(childPath, key, true); // top-level keys are the protocol's own field names
         stack.push({ value: (value as Record<string, unknown>)[key], path: childPath, depth: depth + 1 });
@@ -319,9 +320,9 @@ function crossServer(listings: readonly ToolListing[]): LintFinding[] {
 /** About {@link EXCERPT} characters of `text` around index `at`, hidden characters revealed. */
 function excerpt(text: string, at = 0): string {
   let start = Math.max(0, at - 60);
-  if (start > 0 && /[\uDC00-\uDFFF]/.test(text[start])) start--; // do not split a surrogate pair
+  if (start > 0 && /[\uDC00-\uDFFF]/.test(text.charAt(start))) start--; // do not split a surrogate pair
   let end = Math.min(text.length, start + EXCERPT);
-  if (end < text.length && /[\uD800-\uDBFF]/.test(text[end - 1])) end++;
+  if (end < text.length && /[\uD800-\uDBFF]/.test(text.charAt(end - 1))) end++;
   const window = text.slice(start, end);
   return `${start > 0 ? "…" : ""}${reveal(window)}${end < text.length ? "…" : ""}`;
 }

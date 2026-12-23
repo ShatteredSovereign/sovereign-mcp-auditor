@@ -35,7 +35,7 @@ describe("Windsurf and Devin paths", () => {
       "/Users/u/.codeium/windsurf-next/mcp_config.json",
       "/Users/u/.codeium/windsurf-insiders/mcp_config.json",
     ]);
-    expect(windsurfConfigPaths(win)[0].filePath).toBe("C:\\Users\\u\\.codeium\\windsurf\\mcp_config.json");
+    expect(windsurfConfigPaths(win)[0]?.filePath).toBe("C:\\Users\\u\\.codeium\\windsurf\\mcp_config.json");
   });
 
   it("puts Devin's user file in ~/.config/devin, or %APPDATA%\\devin on Windows", () => {

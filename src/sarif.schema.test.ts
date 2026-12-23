@@ -47,7 +47,7 @@ describe("SARIF 2.1.0 schema conformance", () => {
     const categories = [...new Set([...DANGER_PATTERNS.map((p) => p.category), ...COMBINATION_RULES.map((c) => c.category)])];
     const findings = categories.flatMap((category) => (["critical", "high", "medium", "info"] as const).map((severity) => finding({ category, severity })));
     expectValid(report([config([server(findings)])]), "all categories");
-    expectValid(report([config([server([finding({ file: "/elsewhere/x.js" }), finding({ file: undefined, line: undefined })])])]), "fallback to the config file");
+    expectValid(report([config([server([finding({ file: "/elsewhere/x.js" }), (() => { const f = finding(); delete f.file; delete f.line; return f; })()])])]), "fallback to the config file");
     expectValid(report([config([server([finding({ file: "/elsewhere/x.js" })])], "/home/me/.claude.json")]), "logical location only");
   });
 

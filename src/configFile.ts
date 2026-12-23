@@ -224,13 +224,17 @@ function parseServerMap(map: Record<string, unknown>, source: McpConfigSource, m
     // At the top level of a Cursor file, only objects that look like servers count.
     if (mapPath.length === 0 && typeof entry["command"] !== "string" && typeof entry["url"] !== "string") continue;
 
+    const command = typeof entry["command"] === "string" ? entry["command"] : undefined;
+    const args = Array.isArray(entry["args"]) ? entry["args"].filter((a): a is string => typeof a === "string") : undefined;
+    const env = isRecord(entry["env"]) ? (entry["env"] as Record<string, string>) : undefined;
+    const url = urlOf(entry);
     servers.push({
       name,
       transport: transportOf(entry),
-      command: typeof entry["command"] === "string" ? entry["command"] : undefined,
-      args: Array.isArray(entry["args"]) ? entry["args"].filter((a): a is string => typeof a === "string") : undefined,
-      env: isRecord(entry["env"]) ? (entry["env"] as Record<string, string>) : undefined,
-      url: urlOf(entry),
+      ...(command !== undefined ? { command } : {}),
+      ...(args !== undefined ? { args } : {}),
+      ...(env !== undefined ? { env } : {}),
+      ...(url !== undefined ? { url } : {}),
       source,
       raw: entry,
       path: [...mapPath, name],

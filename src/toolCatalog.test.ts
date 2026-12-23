@@ -51,6 +51,6 @@ describe("ToolCatalog", () => {
     catalog.observe(listCall("a", { tools: [{ name: "x" }] }));
     catalog.observe(listCall("b", { tools: [{ name: "y" }] }));
     catalog.observe(listCall("a", { tools: [{ name: "z" }] }));
-    expect(catalog.listings().map((l) => [l.server, l.tools[0].name]).sort()).toEqual([["a", "z"], ["b", "y"]]);
+    expect(catalog.listings().map((l) => [l.server, l.tools[0]?.name]).sort()).toEqual([["a", "z"], ["b", "y"]]);
   });
 });

@@ -68,7 +68,7 @@ describe("UiResources", () => {
       ["ui://weather/forecast", ["show_forecast:model+app", "refresh:app"]],
       ["ui://weather/old", ["legacy:model+app:deprecated"]],
     ]);
-    expect(apps[0].bundle).toBeUndefined();
+    expect(apps[0]?.bundle).toBeUndefined();
   });
 
   it("checks a read bundle against CSP from the read or, failing that, from resources/list", () => {
@@ -76,8 +76,8 @@ describe("UiResources", () => {
     ui.observe(entry("resources/list", { resources: [{ uri: "ui://weather/forecast", mimeType: "text/html;profile=mcp-app", _meta: { ui: { csp: { connectDomains: ["https://api.weather.test"] } } } }] }));
     expect(ui.observe(entry("resources/read", { contents: [{ uri: "ui://weather/forecast", mimeType: "text/html;profile=mcp-app", text: html }] }))).toBe(true);
     const app = ui.apps(tools).find((a) => a.uri === "ui://weather/forecast")!;
-    expect(app.bundle?.declared.csp?.connectDomains).toEqual(["https://api.weather.test"]);
-    expect(app.bundle?.findings.map((f) => f.rule)).toEqual(["network-request"]);
+    expect(app?.bundle?.declared.csp?.connectDomains).toEqual(["https://api.weather.test"]);
+    expect(app?.bundle?.findings.map((f) => f.rule)).toEqual(["network-request"]);
   });
 
   it("decodes base64 bundles, ignores other resources, and reports a bundle that changes", () => {
@@ -86,9 +86,9 @@ describe("UiResources", () => {
     ui.observe(entry("resources/read", { contents: [{ uri: "ui://a", blob: Buffer.from(html).toString("base64") }] }));
     ui.observe(entry("resources/read", { contents: [{ uri: "ui://a", text: html + "<!-- v2 -->" }] }));
     const [app] = ui.apps([]);
-    expect(app.bundle?.previousHashes).toHaveLength(1);
-    expect(app.bundle?.findings.map((f) => f.rule)).toContain("bundle-changed");
-    expect(app.bundle?.findings.map((f) => f.rule)).toContain("undeclared-origin");
+    expect(app?.bundle?.previousHashes).toHaveLength(1);
+    expect(app?.bundle?.findings.map((f) => f.rule)).toContain("bundle-changed");
+    expect(app?.bundle?.findings.map((f) => f.rule)).toContain("undeclared-origin");
   });
 
   it("never throws on malformed results and keeps memory bounded", () => {

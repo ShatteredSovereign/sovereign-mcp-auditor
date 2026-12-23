@@ -109,7 +109,9 @@ describe("auditLog — persistence, rotation, and TrafficLog play-test", () => {
       audit.observe(entry);
     });
 
-    traffic.add(sampleEntry({ id: "call-1", status: "pending", latencyMs: undefined }));
+    const pending = sampleEntry({ id: "call-1", status: "pending" });
+    delete pending.latencyMs;
+    traffic.add(pending);
     expect(fs.existsSync(logPath)).toBe(false);
 
     traffic.update("call-1", { status: "success", latencyMs: 25 });
@@ -121,10 +123,10 @@ describe("auditLog — persistence, rotation, and TrafficLog play-test", () => {
     const result = readAuditLog(logPath);
     expect(result.skippedLines).toBe(0);
     expect(result.records).toHaveLength(2);
-    expect(result.records[0].entryId).toBe("call-1");
-    expect(result.records[0].tool).toBe("read_file");
-    expect(result.records[1].entryId).toBe("notif-1");
-    expect(result.records[1].tool).toBeNull();
+    expect(result.records[0]?.entryId).toBe("call-1");
+    expect(result.records[0]?.tool).toBe("read_file");
+    expect(result.records[1]?.entryId).toBe("notif-1");
+    expect(result.records[1]?.tool).toBeNull();
   });
 
   it("rotates active file and enforces maxFiles retention", () => {
@@ -158,7 +160,7 @@ describe("auditLog — persistence, rotation, and TrafficLog play-test", () => {
     expect(read.records.length).toBeLessThan(12);
     // Chronological order across rotated files.
     for (let i = 1; i < read.records.length; i++) {
-      expect(Date.parse(read.records[i].timestamp)).toBeGreaterThanOrEqual(Date.parse(read.records[i - 1].timestamp));
+      expect(Date.parse(read.records[i]?.timestamp ?? "")).toBeGreaterThanOrEqual(Date.parse(read.records[i - 1]?.timestamp ?? ""));
     }
   });
 
@@ -221,7 +223,7 @@ describe("auditLog — red-team hardening", () => {
     expect(audit.observe(hostile)).toBe(true);
     const lines = fs.readFileSync(logPath, "utf8").trim().split("\n");
     expect(lines).toHaveLength(1);
-    const parsed = JSON.parse(lines[0]) as AuditLogRecord;
+    const parsed = JSON.parse(lines[0] ?? "") as AuditLogRecord;
     // eslint-disable-next-line no-control-regex -- asserting control characters were stripped
     expect(parsed.server).not.toMatch(/[\r\n\u001b\u202e]/);
     expect(parsed.tool).not.toMatch(/[\r\n\u200b\u2066]/);

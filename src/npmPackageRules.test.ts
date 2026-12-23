@@ -57,7 +57,7 @@ describe("checkNpmPackage", () => {
     const pkg = good();
     expect(checkNpmPackage({ ...pkg, manifest: { name: "x" } })).toEqual(["package.json has no bin entry named sovereign-mcp-auditor"]);
     expect(checkNpmPackage({ ...pkg, binFirstLine: "#!/usr/bin/env node\r" })[0]).toMatch(/must start with exactly/);
-    expect(checkNpmPackage({ ...pkg, binFirstLine: undefined })[0]).toMatch(/must start with exactly/);
+    expect(checkNpmPackage((() => { const { binFirstLine: _, ...rest } = pkg; return rest; })())[0]).toMatch(/must start with exactly/);
     expect(checkNpmPackage({ ...pkg, binFirstLine: "'use strict';" })[0]).toMatch(/must start with exactly/);
   });
 });

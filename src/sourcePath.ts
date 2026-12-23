@@ -76,6 +76,7 @@ function scriptArgument(args: readonly string[], spec: (typeof INTERPRETERS)[str
   if (spec.subcommands && spec.subcommands.includes(args[0] ?? "")) i = 1;
   for (; i < args.length; i++) {
     const arg = args[i];
+    if (arg === undefined) continue;
     if (spec.inline.includes(arg)) return { kind: "none", reason: `the code is given inline (${arg})` };
     if (spec.module?.includes(arg)) return { kind: "none", reason: `runs the installed module ${JSON.stringify(args[i + 1] ?? "")} (-m)` };
     if (arg === "--") return args[i + 1] ?? { kind: "none", reason: "no script after --" };
