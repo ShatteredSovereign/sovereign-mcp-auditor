@@ -14,7 +14,7 @@ function config(filePath: string, source: McpConfigSource, scope: ConfigScope, s
     rewritable,
     raw: {},
     text: "{}",
-    servers: servers.map((s) => ({ name: s.name, transport: s.command ? "stdio" : "http", command: s.command, url: s.url, source, raw: {}, path: ["x", s.name] })),
+    servers: servers.map((s) => ({ name: s.name, transport: s.command ? "stdio" : "http", ...(s.command !== undefined ? { command: s.command } : {}), ...(s.url !== undefined ? { url: s.url } : {}), source, raw: {}, path: ["x", s.name] })),
   };
 }
 

@@ -125,8 +125,8 @@ function parseError(value: unknown): ProxyRpcError | undefined {
   if (typeof value !== "object" || value === null) return undefined;
   const e = value as Fields;
   return {
-    code: isNumber(e.code) ? e.code : undefined,
-    message: isString(e.message) ? e.message : undefined,
+    ...(isNumber(e.code) ? { code: e.code } : {}),
+    ...(isString(e.message) ? { message: e.message } : {}),
   };
 }
 
@@ -141,7 +141,7 @@ function parseResponse(f: Fields): ResponseMessage | null {
     status: f.status,
     latencyMs: f.latencyMs,
     result: f.result,
-    error: parseError(f.error),
+    ...(() => { const err = parseError(f.error); return err !== undefined ? { error: err } : {}; })(),
     responseRaw: isString(f.responseRaw) ? f.responseRaw : "",
   };
 }
@@ -149,7 +149,7 @@ function parseResponse(f: Fields): ResponseMessage | null {
 function parseProxyStarted(f: Fields): ProxyStartedMessage {
   const pid = f.childPid;
   const valid = isNumber(pid) && Number.isInteger(pid) && pid > 0;
-  return { type: "proxy-started", server: serverName(f), childPid: valid ? pid : undefined };
+  return { type: "proxy-started", server: serverName(f), ...(valid ? { childPid: pid } : {}) };
 }
 
 function parseServerError(f: Fields): ServerErrorMessage {

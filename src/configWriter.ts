@@ -108,7 +108,7 @@ export async function rewriteForProxy(
     return { success: false, error: `Failed to write config: ${errorText(err)}`, rewrittenServers: [] };
   }
 
-  return { success: true, backupPath, writtenHash: hashText(written), rewrittenServers };
+  return { success: true, ...(backupPath !== undefined ? { backupPath } : {}), writtenHash: hashText(written), rewrittenServers };
 }
 
 /**
@@ -159,7 +159,7 @@ function unwrapFile(file: SessionFile, ownedByLiveWindow: LiveOwnerCheck): Resto
   );
   if (!config) {
     return problems.length > 0
-      ? { path: file.path, status: "failed", detail: problems[0].reason }
+      ? { path: file.path, status: "failed", detail: problems[0]?.reason ?? "Unknown error" }
       : { path: file.path, status: "unchanged" };
   }
   return unwrapLeftovers(config, ownedByLiveWindow);

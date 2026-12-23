@@ -46,14 +46,14 @@ export interface AuditLogCliIo {
 const VALID_STATUSES = new Set<string>(["success", "error", "timeout", "pending"]);
 
 function parseTimestampOption(name: string, value: string | undefined): { ok: true; ms?: number } | { ok: false; error: string } {
-  if (value === undefined) return { ok: true, ms: undefined };
+  if (value === undefined) return { ok: true };
   const ms = Date.parse(value);
   if (!Number.isFinite(ms)) return { ok: false, error: `${name} must be a valid ISO-8601 timestamp, not '${value}'` };
   return { ok: true, ms };
 }
 
 function parseLimitOption(value: string | undefined): { ok: true; limit?: number } | { ok: false; error: string } {
-  if (value === undefined) return { ok: true, limit: undefined };
+  if (value === undefined) return { ok: true };
   if (!/^\d+$/.test(value)) return { ok: false, error: `--limit must be a non-negative integer, not '${value}'` };
   return { ok: true, limit: Number.parseInt(value, 10) };
 }
@@ -117,16 +117,7 @@ function parseAuditArgs(argv: readonly string[], cwd: string): { kind: "help" } 
       target: path.resolve(cwd, rawTarget),
       format: format as AuditExportFormat,
       includeRotated: !v["no-rotated"],
-      filter: {
-        server: v.server,
-        tool: v.tool,
-        method: v.method,
-        status: v.status as CallStatus | undefined,
-        sinceMs: since.ms,
-        untilMs: until.ms,
-        warningsOnly: v["warnings-only"],
-        limit: limit.limit,
-      },
+      filter: buildAuditFilter(v, since.ms, until.ms, limit.limit),
     },
   };
 }
@@ -155,4 +146,22 @@ export function runAuditLogCli(argv: readonly string[], io: AuditLogCliIo): numb
     io.stderr(`sovereign-mcp-auditor audit-log: failed to read log: ${err instanceof Error ? err.message : String(err)}`);
     return EXIT_USAGE;
   }
+}
+
+function buildAuditFilter(
+  v: { server?: string; tool?: string; method?: string; status?: string; "warnings-only": boolean },
+  sinceMs: number | undefined,
+  untilMs: number | undefined,
+  limit: number | undefined,
+) {
+  return {
+    ...(v.server !== undefined ? { server: v.server } : {}),
+    ...(v.tool !== undefined ? { tool: v.tool } : {}),
+    ...(v.method !== undefined ? { method: v.method } : {}),
+    ...(v.status !== undefined ? { status: v.status as CallStatus } : {}),
+    ...(sinceMs !== undefined ? { sinceMs } : {}),
+    ...(untilMs !== undefined ? { untilMs } : {}),
+    warningsOnly: v["warnings-only"],
+    ...(limit !== undefined ? { limit } : {}),
+  };
 }

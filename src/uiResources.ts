@@ -127,7 +127,7 @@ export class UiResources {
     }
     for (const key of this.bundles.keys()) {
       const [server, uri] = key.split("\u0000");
-      reportFor(server, uri);
+      if (server !== undefined && uri !== undefined) reportFor(server, uri);
     }
     return [...reports.values()].map((r) => {
       const stored = this.bundles.get(keyOf(r.server, r.uri));
@@ -137,13 +137,13 @@ export class UiResources {
       if (stored.previousHashes.length > 0) {
         findings.push({ rule: "bundle-changed", severity: "warning", message: `The bundle changed ${stored.previousHashes.length} time(s) since this window first read it.` });
       }
-      return { ...r, bundle: { scan: stored.scan, declared, findings, previousHashes: stored.previousHashes, mimeType: stored.mimeType } };
+      return { ...r, bundle: { ...(stored.scan !== undefined ? { scan: stored.scan } : {}), declared, findings, previousHashes: stored.previousHashes, ...(stored.mimeType !== undefined ? { mimeType: stored.mimeType } : {}) } };
     });
   }
 
   private store(key: string, content: Record<string, unknown>): void {
     const previous = this.bundles.get(key);
-    const next: StoredBundle = { mimeType: typeof content.mimeType === "string" ? content.mimeType : undefined, meta: content._meta, previousHashes: previous?.previousHashes ?? [] };
+    const next: StoredBundle = { ...(typeof content.mimeType === "string" ? { mimeType: content.mimeType } : {}), meta: content._meta, previousHashes: previous?.previousHashes ?? [] };
     const html = textOf(content);
     if (typeof html === "string") next.scan = scanHtml(html);
     else next.notScanned = html.reason;
@@ -243,6 +243,7 @@ export function sourceMatches(entry: string, origin: string): boolean {
   if (host === "*") return true;
   // CSP lets a scheme cover its secure upgrade, and https cover wss.
   const covers: Record<string, readonly string[]> = { http: ["http", "https", "ws", "wss"], https: ["https", "wss"], ws: ["ws", "wss"], wss: ["wss"] };
+  if (!oScheme || !oHost) return false;
   if (scheme && !(covers[scheme] ?? [scheme]).includes(oScheme)) return false;
   const hostOk = wildcard ? oHost.endsWith(`.${host}`) : oHost === host;
   if (!hostOk) return false;

@@ -96,7 +96,7 @@ export async function main(argv: readonly string[], io: CliIo): Promise<number> 
     return EXIT_USAGE;
   }
   try {
-    const report = await runScan({ workspaceRoot: workspace, includeGlobal: command.includeGlobal, host: io.host, scanner: io.scanner });
+    const report = await runScan({ workspaceRoot: workspace, includeGlobal: command.includeGlobal, ...(io.host !== undefined ? { host: io.host } : {}), ...(io.scanner !== undefined ? { scanner: io.scanner } : {}) });
     io.stdout(render(command, report, workspace, io));
     return exitCodeFor(report, command.failOn);
   } catch (err) {

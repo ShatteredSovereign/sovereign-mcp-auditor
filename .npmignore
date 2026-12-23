@@ -1,7 +1,7 @@
 # The npm package is the command-line scanner: out/ plus the package's own
 # metadata. Everything else in the repo (the extension's media, the tests, the
 # docs, the tooling) stays out. `npm run check:npm` fails when a forbidden file
-# ships or a required one is missing. The .vsix has its own list: .vscodeignore.
+# ships or a required one is missing. The .vsix has its own list: .vscodeignore (vsce forbids combining .vscodeignore with package.json#files).
 *
 !package.json
 !README.md

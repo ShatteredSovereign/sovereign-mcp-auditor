@@ -37,7 +37,7 @@ export class UiResourceReport {
     if (fresh.length === 0) return;
     const apps = [...new Set(fresh.map(({ app }) => `"${short(app.uri)}" from "${short(app.server)}"`))];
     const choice = await vscode.window.showWarningMessage(
-      `MCP Auditor: ${fresh.length} warning(s) about MCP App UI ${apps.join(", ")}. First: ${short(fresh[0].message, 200)}`,
+      `MCP Auditor: ${fresh.length} warning(s) about MCP App UI ${apps.join(", ")}. First: ${short(fresh[0]?.message ?? "", 200)}`,
       "Show Report"
     );
     if (choice === "Show Report") await this.show();

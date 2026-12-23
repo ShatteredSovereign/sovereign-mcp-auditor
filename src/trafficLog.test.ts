@@ -13,8 +13,8 @@ describe("TrafficLog.getServerStats", () => {
     log.add(entry("c", { initiator: "server", method: "sampling/createMessage", latencyMs: 9000, status: "error" }));
     log.add(entry("d", { initiator: "server", method: "notifications/tools/list_changed", latencyMs: 0 }));
     const [stats] = log.getServerStats();
-    expect(stats.totalCalls).toBe(2);
-    expect(stats.errorCount).toBe(0);
-    expect(stats.avgLatencyMs).toBe(20);
+    expect(stats?.totalCalls).toBe(2);
+    expect(stats?.errorCount).toBe(0);
+    expect(stats?.avgLatencyMs).toBe(20);
   });
 });

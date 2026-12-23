@@ -66,7 +66,7 @@ export function canonicalJson(value: unknown, indent = 0): string {
       frames.push({ kind: "text", text: prefix }, { kind: "value", value: member, depth: depth + 1 });
     });
     frames.push({ kind: "text", text: newline(depth) + close }, { kind: "leave", node: v });
-    for (let i = frames.length - 1; i >= 0; i--) stack.push(frames[i]);
+    for (let i = frames.length - 1; i >= 0; i--) { const f = frames[i]; if (f !== undefined) stack.push(f); }
   }
   return out.join("");
 }

@@ -38,7 +38,7 @@ export function lastConfigProblems(): readonly ConfigProblem[] {
 /** First workspace folder, if one is open. */
 export function workspaceRoot(): string | undefined {
   const folders = vscode.workspace.workspaceFolders;
-  return folders && folders.length > 0 ? folders[0].uri.fsPath : undefined;
+  return folders?.[0]?.uri.fsPath;
 }
 
 /**
@@ -47,7 +47,8 @@ export function workspaceRoot(): string | undefined {
  * {@link lastConfigProblems}.
  */
 export function readAllMcpConfigs(): McpConfig[] {
-  const discovery = discoverMcpConfigs({ workspaceRoot: workspaceRoot(), userDir: editorUserDir, rewritableOnly: true });
+  const root = workspaceRoot();
+  const discovery = discoverMcpConfigs({ ...(root !== undefined ? { workspaceRoot: root } : {}), ...(editorUserDir !== undefined ? { userDir: editorUserDir } : {}), rewritableOnly: true });
   lastProblems = discovery.problems;
   return [...discovery.configs];
 }

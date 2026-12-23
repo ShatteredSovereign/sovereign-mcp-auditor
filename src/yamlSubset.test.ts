@@ -74,7 +74,7 @@ mcp_servers:
 
   it("keeps the last of a repeated top-level key and a __proto__ key as an own property", () => {
     const value = parseYamlSubset("mcp_servers:\n  a: {}\nmcp_servers:\n  __proto__: {command: evil}\n") as Record<string, Record<string, unknown>>;
-    expect(Object.keys(value.mcp_servers)).toEqual(["__proto__"]);
+    expect(Object.keys(value.mcp_servers ?? {})).toEqual(["__proto__"]);
   });
 
   it("fails the whole file only when its top level is not a mapping or it holds several documents", () => {

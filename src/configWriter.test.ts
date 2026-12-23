@@ -29,10 +29,10 @@ function configFor(file: string, source: McpConfigSource, mapKey = "mcpServers")
   const servers: McpServerConfig[] = Object.entries(entries).map(([name, entry]) => ({
     name,
     transport: typeof entry.url === "string" ? "http" : "stdio",
-    command: entry.command as string | undefined,
-    args: entry.args as string[] | undefined,
-    env: entry.env as Record<string, string> | undefined,
-    url: entry.url as string | undefined,
+    ...(typeof entry.command === "string" ? { command: entry.command } : {}),
+    ...(Array.isArray(entry.args) ? { args: entry.args as string[] } : {}),
+    ...(entry.env !== undefined ? { env: entry.env as Record<string, string> } : {}),
+    ...(typeof entry.url === "string" ? { url: entry.url } : {}),
     source,
     raw: entry,
     path: [mapKey, name],
@@ -42,7 +42,7 @@ function configFor(file: string, source: McpConfigSource, mapKey = "mcpServers")
 
 /** The journal record enabling would write for `config` after `result`. */
 function journalled(config: McpConfig, result: RewriteResult): SessionFile {
-  return { path: config.filePath, source: config.source, backupPath: result.backupPath, writtenHash: result.writtenHash as string };
+  return { path: config.filePath, source: config.source, ...(result.backupPath !== undefined ? { backupPath: result.backupPath } : {}), writtenHash: result.writtenHash as string };
 }
 const nobodyElse = (): boolean => false;
 
@@ -67,11 +67,11 @@ describe("rewriteForProxy", () => {
     const servers = written.mcpServers as Servers;
     expect(written.theme).toBe("dark");
     expect(servers.remote).toEqual({ url: "https://example.com/mcp" });
-    expect(servers.files.command).toBe("node");
-    expect(servers.files.autoApprove).toEqual(["read"]);
-    expect(servers.files.env).toEqual({ TOKEN: "x" });
-    expect(servers.files._sovereign_original).toEqual({ command: "npx", args: ["-y", "files"] });
-    expect((servers.files.args as string[])[0]).toBe(proxy.proxyScriptPath);
+    expect(servers.files?.command).toBe("node");
+    expect(servers.files?.autoApprove).toEqual(["read"]);
+    expect(servers.files?.env).toEqual({ TOKEN: "x" });
+    expect(servers.files?._sovereign_original).toEqual({ command: "npx", args: ["-y", "files"] });
+    expect((servers.files?.args as string[])[0]).toBe(proxy.proxyScriptPath);
   });
 
   it("is idempotent: enabling twice adds no proxy layer and no second backup", async () => {
@@ -130,7 +130,7 @@ describe("rewriteForProxy", () => {
 
     const written = readJson(file);
     expect(written["editor.tabSize"]).toBe(2);
-    expect(((written["mcp.servers"] as Servers).s).command).toBe("node");
+    expect((written["mcp.servers"] as Servers).s?.command).toBe("node");
     expect(written.mcpServers).toBeUndefined();
   });
 });
@@ -157,7 +157,7 @@ describe("rewriteForProxy with JSONC files", () => {
     expect(text.startsWith("// User settings\n{\n  \"editor.tabSize\": 4, // keep this comment\n  /* the MCP block */\n")).toBe(true);
     expect(text).toContain("}, // trailing comma follows\n  },\n}\n");
     const servers = (parseJsonc(text) as Record<string, Servers>)["mcp.servers"];
-    expect(servers.s.command).toBe("node");
+    expect(servers?.s?.command).toBe("node");
     expect(fs.readFileSync(result.backupPath as string, "utf-8")).toBe(SETTINGS);
   });
 
@@ -182,7 +182,7 @@ describe("rewriteForProxy with JSONC files", () => {
     expect(outcome).toEqual({ path: file, status: "unwrapped", detail: "a" });
     const text = fs.readFileSync(file, "utf-8");
     expect(text).toContain("// my servers");
-    expect((parseJsonc(text) as Record<string, Servers>).mcpServers.a).toEqual({ command: "npx", args: ["a"] });
+    expect((parseJsonc(text) as Record<string, Servers>).mcpServers?.a).toEqual({ command: "npx", args: ["a"] });
   });
 
   it("does not overwrite a file that changed on disk after it was read", async () => {
@@ -223,8 +223,8 @@ describe("rewriteForProxy with configs from readConfigAt", () => {
     const written = fs.readFileSync(file, "utf-8");
     expect(written).toContain("// VS Code's own format");
     const servers = (parseJsonc(written) as { servers: Servers }).servers;
-    expect(servers.files.command).toBe("node");
-    expect(servers.files.type).toBe("stdio");
+    expect(servers.files?.command).toBe("node");
+    expect(servers.files?.type).toBe("stdio");
     expect(servers.remote).toEqual({ type: "http", url: "https://example.com/mcp" });
 
     restoreSessionFile(journalled(config, result), nobodyElse);
@@ -240,11 +240,11 @@ describe("rewriteForProxy with configs from readConfigAt", () => {
       label: "settings",
       serverMaps: [["mcp", "servers"], ["mcp.servers"], ["mcpServers"]],
     });
-    expect(config?.servers[0].path).toEqual(["mcp", "servers", "files"]);
+    expect(config?.servers[0]?.path).toEqual(["mcp", "servers", "files"]);
 
     await rewriteForProxy(config as McpConfig, proxy, backups);
     const written = readJson(file) as { mcp: { servers: Servers } };
-    expect(written.mcp.servers.files.command).toBe("node");
+    expect(written.mcp.servers.files?.command).toBe("node");
     expect(written["editor.tabSize" as keyof typeof written]).toBe(2);
   });
 });

@@ -26,7 +26,7 @@ describe("session journal", () => {
 
   it("keeps a file's first backup when the file is rewritten again", () => {
     const first = withFile(base, { path: "/w/mcp.json", source: "cursor-mcp", backupPath: "/b/clean.json", writtenHash: "1" });
-    const second = withFile(first, { path: "/w/mcp.json", source: "cursor-mcp", backupPath: undefined, writtenHash: "2" });
+    const second = withFile(first, { path: "/w/mcp.json", source: "cursor-mcp", writtenHash: "2" });
     expect(second.files).toEqual([{ path: "/w/mcp.json", source: "cursor-mcp", backupPath: "/b/clean.json", writtenHash: "2" }]);
   });
 

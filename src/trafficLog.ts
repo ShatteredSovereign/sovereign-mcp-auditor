@@ -138,12 +138,7 @@ export class TrafficLog {
           ? latencies[Math.floor(latencies.length * 0.95)]
           : 0;
 
-      // Consecutive errors — walk backward from most recent
-      let consecutiveErrors = 0;
-      for (let i = entries.length - 1; i >= 0; i--) {
-        if (entries[i].status === "error") consecutiveErrors++;
-        else if (entries[i].status !== "pending") break;
-      }
+      const consecutiveErrors = countConsecutiveErrors(entries);
 
       // Baseline = avg of first 10 successful calls
       const firstTen = successes.slice(0, 10);
@@ -165,11 +160,11 @@ export class TrafficLog {
         successRate:
           completed.length > 0 ? successes.length / completed.length : 1,
         avgLatencyMs,
-        p95LatencyMs,
+        p95LatencyMs: p95LatencyMs ?? 0,
         consecutiveErrors,
-        lastErrorMessage: lastError?.error?.message,
-        lastCallTime: lastCall?.timestamp,
-        baselineLatencyMs,
+        ...(lastError?.error?.message !== undefined ? { lastErrorMessage: lastError.error.message } : {}),
+        ...(lastCall?.timestamp !== undefined ? { lastCallTime: lastCall.timestamp } : {}),
+        ...(baselineLatencyMs !== undefined ? { baselineLatencyMs } : {}),
       });
     }
 
@@ -188,3 +183,13 @@ export class TrafficLog {
 
 // Singleton for the extension session
 export const globalTrafficLog = new TrafficLog(500);
+
+function countConsecutiveErrors(entries: readonly McpTrafficEntry[]): number {
+  let count = 0;
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const entry = entries[i];
+    if (entry?.status === "error") count++;
+    else if (entry && entry.status !== "pending") break;
+  }
+  return count;
+}

@@ -57,11 +57,11 @@ class Parser {
   private skipTrivia(): void {
     const text = this.text;
     while (this.pos < text.length) {
-      const ch = text[this.pos];
+      const ch = text.charAt(this.pos);
       if (SPACE.has(ch) || LINE_TERMINATORS.has(ch) || /\p{Zs}/u.test(ch)) {
         this.pos++;
       } else if (ch === "/" && text[this.pos + 1] === "/") {
-        while (this.pos < text.length && !LINE_TERMINATORS.has(text[this.pos])) this.pos++;
+        while (this.pos < text.length && !LINE_TERMINATORS.has(text.charAt(this.pos))) this.pos++;
       } else if (ch === "/" && text[this.pos + 1] === "*") {
         const end = text.indexOf("*/", this.pos + 2);
         if (end === -1) this.fail("Unterminated comment");
@@ -121,7 +121,7 @@ class Parser {
       } else {
         // Copy the run up to the next quote, backslash or line break in one slice.
         let end = this.pos + 1;
-        while (end < this.text.length && !"\\\n\r'\"".includes(this.text[end])) end++;
+        while (end < this.text.length && !"\\\n\r'\"".includes(this.text.charAt(end))) end++;
         out += this.text.slice(this.pos, end);
         this.pos = end;
       }
@@ -138,7 +138,7 @@ class Parser {
     if (LINE_TERMINATORS.has(next)) return "";
     if (next in SIMPLE_ESCAPES) {
       if (next === "0" && /\d/.test(this.text[this.pos] ?? "")) this.fail("Octal escapes are not allowed");
-      return SIMPLE_ESCAPES[next];
+      return SIMPLE_ESCAPES[next] ?? next;
     }
     if (next === "x" || next === "u") {
       const length = next === "x" ? 2 : 4;

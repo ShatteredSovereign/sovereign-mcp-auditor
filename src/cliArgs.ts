@@ -112,6 +112,7 @@ function parseOption(rest: readonly string[], i: number, draft: ScanDraft): Step
     draft.includeGlobal = false;
     return { next: i + 1 };
   }
+  if (arg === undefined) return { error: "missing argument" };
   const eq = arg.indexOf("=");
   const name = eq === -1 ? arg : arg.slice(0, eq);
   const option = Object.prototype.hasOwnProperty.call(VALUE_OPTIONS, name) ? VALUE_OPTIONS[name] : undefined;
@@ -132,7 +133,14 @@ function parseScanOptions(rest: readonly string[]): CliCommand {
   }
   const format = draft.format ?? "text";
   if (draft.sarifRoot !== undefined && format !== "sarif") return { kind: "error", message: "--sarif-root only applies to --format sarif" };
-  return { kind: "scan", workspace: draft.workspace, format, failOn: draft.failOn ?? "high", sarifRoot: draft.sarifRoot, includeGlobal: draft.includeGlobal };
+  return {
+    kind: "scan",
+    ...(draft.workspace !== undefined ? { workspace: draft.workspace } : {}),
+    format,
+    failOn: draft.failOn ?? "high",
+    ...(draft.sarifRoot !== undefined ? { sarifRoot: draft.sarifRoot } : {}),
+    includeGlobal: draft.includeGlobal,
+  };
 }
 
 /** Parse `argv` (without the node and script paths). */

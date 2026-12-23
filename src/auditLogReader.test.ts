@@ -50,7 +50,7 @@ describe("auditLogReader", () => {
     const parsed = parseAuditJsonl(content);
     expect(parsed.records).toHaveLength(2);
     expect(parsed.skippedLines).toBe(3);
-    expect(parsed.records[1].tool).toBe("list_prs");
+    expect(parsed.records[1]?.tool).toBe("list_prs");
   });
 
   it("reads rotated files and active file in chronological order", () => {

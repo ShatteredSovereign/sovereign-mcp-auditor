@@ -76,7 +76,7 @@ describe("MCP App UI resources (play-test through the real proxy)", () => {
     await Promise.all(pending);
 
     expect(fake.messages).toHaveLength(1);
-    expect(fake.messages[0].text).toContain('"ui://notes/app" from "notes"');
+    expect(fake.messages[0]?.text).toContain('"ui://notes/app" from "notes"');
     expect(shown).toHaveLength(1);
     const text = shown[0];
     expect(text).toContain("Tool sync: app only: hidden from the model, callable by the UI");
@@ -89,7 +89,7 @@ describe("MCP App UI resources (play-test through the real proxy)", () => {
 
     const full = renderAppReport(ui.apps(catalog.listings()));
     expect(full).toContain("## ui://weather/chart (server weather)");
-    const weatherSection = full.split("## ui://weather/chart")[1].split("## ")[0];
+    const weatherSection = (full.split("## ui://weather/chart")[1] ?? "").split("## ")[0];
     expect(weatherSection).toContain("info · network-request");
     expect(weatherSection).not.toContain("warning");
   }, 30_000);

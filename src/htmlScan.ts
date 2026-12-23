@@ -320,12 +320,12 @@ function* tokenize(html: string): Generator<Token> {
 /** Read a start tag beginning at its name; returns the index after its '>'. */
 function readTag(html: string, start: number): { name: string; attrs: Map<string, string>; end: number; selfClosing: boolean } {
   let i = start;
-  while (i < html.length && !/[\s/>]/.test(html[i])) i++;
+  while (i < html.length && !/[\s/>]/.test(html.charAt(i))) i++;
   const name = html.slice(start, i).toLowerCase();
   const attrs = new Map<string, string>();
   let selfClosing = false;
   while (i < html.length) {
-    while (i < html.length && /[\s/]/.test(html[i])) {
+    while (i < html.length && /[\s/]/.test(html.charAt(i))) {
       if (html[i] === "/") selfClosing = true;
       i++;
     }
@@ -333,9 +333,9 @@ function readTag(html: string, start: number): { name: string; attrs: Map<string
     if (html[i] === ">") return { name, attrs, end: i + 1, selfClosing };
     selfClosing = false;
     const keyStart = i;
-    while (i < html.length && !/[\s/>=]/.test(html[i])) i++;
+    while (i < html.length && !/[\s/>=]/.test(html.charAt(i))) i++;
     const key = html.slice(keyStart, i).toLowerCase();
-    while (i < html.length && /\s/.test(html[i])) i++;
+    while (i < html.length && /\s/.test(html.charAt(i))) i++;
     let value = "";
     if (html[i] === "=") ({ value, end: i } = readValue(html, i + 1));
     if (key && !attrs.has(key)) attrs.set(key, decodeEntities(value));
@@ -346,14 +346,14 @@ function readTag(html: string, start: number): { name: string; attrs: Map<string
 /** Read an attribute value starting after its '='; returns the index after it. */
 function readValue(html: string, start: number): { value: string; end: number } {
   let i = start;
-  while (i < html.length && /\s/.test(html[i])) i++;
+  while (i < html.length && /\s/.test(html.charAt(i))) i++;
   const quote = html[i];
   if (quote === '"' || quote === "'") {
     const close = html.indexOf(quote, i + 1);
     return { value: html.slice(i + 1, close < 0 ? html.length : close), end: close < 0 ? html.length : close + 1 };
   }
   const valueStart = i;
-  while (i < html.length && !/[\s>]/.test(html[i])) i++;
+  while (i < html.length && !/[\s>]/.test(html.charAt(i))) i++;
   return { value: html.slice(valueStart, i), end: i };
 }
 

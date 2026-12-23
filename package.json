@@ -193,12 +193,14 @@
     "check:cli": "npm run compile && node scripts/check-cli.mjs",
     "check:npm": "npm run compile && node scripts/check-npm-package.mjs",
     "prepack": "npm run compile",
-    "pretest": "npm run compile"
+    "pretest": "npm run compile",
+    "test:coverage": "npm run compile && vitest run --coverage"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@types/node": "^22.20.8",
     "@types/vscode": "^1.85.0",
+    "@vitest/coverage-v8": "^5.1.2",
     "@vscode/test-electron": "^4.0.0",
     "@vscode/vsce": "4.1.1",
     "ajv": "^8.20.0",

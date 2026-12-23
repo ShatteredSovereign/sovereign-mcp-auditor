@@ -5,6 +5,7 @@
 # Source and tooling
 .vscode/**
 .vscode-test/**
+coverage/**
 .github/**
 .eslintrc.json
 eslint.config.*

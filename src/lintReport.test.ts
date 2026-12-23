@@ -51,11 +51,11 @@ describe("LintReport (play-test through the real proxy)", () => {
     await Promise.all(refreshes);
 
     expect(fake.messages).toHaveLength(2);
-    expect(fake.messages[0].text).toContain('"calc"');
-    expect(fake.messages[0].text).toContain("cross server reference");
-    expect(fake.messages[0].text).toContain("not proof of an attack");
-    expect(fake.messages[1].text).toContain('"poisoned"');
-    expect(fake.messages[1].text).toMatch(/hidden characters/);
+    expect(fake.messages[0]?.text).toContain('"calc"');
+    expect(fake.messages[0]?.text).toContain("cross server reference");
+    expect(fake.messages[0]?.text).toContain("not proof of an attack");
+    expect(fake.messages[1]?.text).toContain('"poisoned"');
+    expect(fake.messages[1]?.text).toMatch(/hidden characters/);
 
     expect(shown).toHaveLength(1);
     expect(shown[0]).toContain("cross-server-reference");

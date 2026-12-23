@@ -45,7 +45,7 @@ interface Run {
   invocations: { executionSuccessful: boolean; toolExecutionNotifications: { level: string; message: { text: string } }[] }[];
 }
 
-const runOf = (r: ScanReport, options: SarifOptions = OPTIONS): Run => (toSarif(r, options).runs as Run[])[0];
+const runOf = (r: ScanReport, options: SarifOptions = OPTIONS): Run => { const r0 = (toSarif(r, options).runs as Run[])[0]; if (!r0) throw new Error("expected run"); return r0; };
 
 describe("SARIF 2.1.0 structure", () => {
   it("has the required top-level shape and names the tool and its version", () => {
@@ -83,13 +83,13 @@ describe("mapping findings", () => {
     const { results, tool } = runOf(report([config([server([finding({ category: "env-access", severity: "medium" }), finding({ category: "shell-execution" }), finding({ category: "env-access", severity: "high" })])])]));
     expect(tool.driver.rules.map((r) => r.id)).toEqual(["mcp-auditor/env-access", "mcp-auditor/shell-execution"]);
     expect(results.map((r) => r.ruleIndex)).toEqual([0, 1, 0]);
-    for (const result of results) expect(tool.driver.rules[result.ruleIndex].id).toBe(result.ruleId);
+    for (const result of results) expect(tool.driver.rules[result.ruleIndex]?.id).toBe(result.ruleId);
   });
 
   it("gives a rule the worst severity seen for it as its default level and score", () => {
     const { tool } = runOf(report([config([server([finding({ category: "env-access", severity: "medium" }), finding({ category: "env-access", severity: "critical" })])])]));
-    expect(tool.driver.rules[0].defaultConfiguration.level).toBe("error");
-    expect(tool.driver.rules[0].properties["security-severity"]).toBe("9.5");
+    expect(tool.driver.rules[0]?.defaultConfiguration.level).toBe("error");
+    expect(tool.driver.rules[0]?.properties["security-severity"]).toBe("9.5");
   });
 
   it("has a description for every category the static rules can report", () => {
@@ -103,14 +103,14 @@ describe("mapping findings", () => {
 
   it("names the server and harness in the message and as a logical location", () => {
     const { results } = runOf(report([config([server([finding()], { name: "files" })], { harness: "Claude Code" })]));
-    expect(results[0].message.text).toBe("Runs other programs (server files, Claude Code)");
-    expect(results[0].locations[0].logicalLocations).toEqual([{ name: "files", fullyQualifiedName: "Claude Code/files" }]);
+    expect(results[0]?.message.text).toBe("Runs other programs (server files, Claude Code)");
+    expect(results[0]?.locations[0]?.logicalLocations).toEqual([{ name: "files", fullyQualifiedName: "Claude Code/files" }]);
   });
 
   it("reports unreadable config files as warnings, not results", () => {
     const run = runOf(report([], { problems: [{ filePath: "/repo/.mcp.json", reason: "not valid JSON" }, { filePath: "/home/me/.claude.json", reason: "denied" }] }));
     expect(run.results).toEqual([]);
-    expect(run.invocations[0].toolExecutionNotifications.map((n) => [n.level, n.message.text])).toEqual([
+    expect((run.invocations[0]?.toolExecutionNotifications ?? []).map((n) => [n.level, n.message.text])).toEqual([
       ["warning", "Config file could not be read: /repo/.mcp.json: not valid JSON"],
       ["warning", "Config file could not be read: /home/me/.claude.json: denied"],
     ]);
@@ -119,69 +119,69 @@ describe("mapping findings", () => {
 
 describe("locations", () => {
   it("makes the path relative to the root with a %SRCROOT% base and the finding's line and snippet", () => {
-    const [location] = runOf(report([config([server([finding()])])])).results[0].locations;
-    expect(location.physicalLocation).toEqual({ artifactLocation: { uri: "srv/server.js", uriBaseId: "%SRCROOT%" }, region: { startLine: 3, snippet: { text: "exec(x)" } } });
+    const [location] = runOf(report([config([server([finding()])])])).results[0]?.locations ?? [];
+    expect(location?.physicalLocation).toEqual({ artifactLocation: { uri: "srv/server.js", uriBaseId: "%SRCROOT%" }, region: { startLine: 3, snippet: { text: "exec(x)" } } });
   });
 
   it("uses --sarif-root semantics: the root need not be the workspace", () => {
     const run = runOf(report([config([server([finding({ file: "/repo/pkg/a/server.js" })])])]), { ...OPTIONS, root: "/repo/pkg" });
-    expect(run.results[0].locations[0].physicalLocation?.artifactLocation.uri).toBe("a/server.js");
+    expect(run.results[0]?.locations[0]?.physicalLocation?.artifactLocation.uri).toBe("a/server.js");
   });
 
   it("percent-encodes every segment and never uses backslashes", () => {
     const file = "/repo/my dir/a#b/c?d%e/it's (1)*.js";
-    const [location] = runOf(report([config([server([finding({ file })])])])).results[0].locations;
-    expect(location.physicalLocation?.artifactLocation.uri).toBe("my%20dir/a%23b/c%3Fd%25e/it%27s%20%281%29%2A.js");
+    const [location] = runOf(report([config([server([finding({ file })])])])).results[0]?.locations ?? [];
+    expect(location?.physicalLocation?.artifactLocation.uri).toBe("my%20dir/a%23b/c%3Fd%25e/it%27s%20%281%29%2A.js");
     const win = runOf(report([config([server([finding({ file: "C:\\repo\\src\\a b\\s.js" })])], { filePath: "C:\\repo\\.mcp.json" })]), { root: "C:\\repo", toolVersion: "1", pathApi: path.win32 });
-    expect(win.results[0].locations[0].physicalLocation?.artifactLocation.uri).toBe("src/a%20b/s.js");
+    expect(win.results[0]?.locations[0]?.physicalLocation?.artifactLocation.uri).toBe("src/a%20b/s.js");
   });
 
   it("omits the line and snippet when the line is missing or not a positive integer", () => {
     for (const line of [undefined, 0, -4, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 2 ** 40]) {
-      const [location] = runOf(report([config([server([finding({ line })])])])).results[0].locations;
-      expect(location.physicalLocation?.region, String(line)).toBeUndefined();
-      expect(location.physicalLocation?.artifactLocation.uri).toBe("srv/server.js");
+      const [location] = runOf(report([config([server([(() => { const f = finding(); if (line === undefined) { delete f.line; return f; } return { ...f, line }; })()])])])).results[0]?.locations ?? [];
+      expect(location?.physicalLocation?.region, String(line)).toBeUndefined();
+      expect(location?.physicalLocation?.artifactLocation.uri).toBe("srv/server.js");
     }
   });
 
   it("never names a file outside the root: traversal, absolute paths elsewhere, the root itself", () => {
     for (const file of ["/etc/passwd", "/repo/../etc/passwd", "/repo/srv/../../etc/passwd", "../outside.js", "srv/../../outside.js", "/repository/x.js", "/repo", "/"]) {
       const { results } = runOf(report([config([server([finding({ file })])], { filePath: "/home/me/.claude.json" })]));
-      expect(JSON.stringify(results[0].locations), file).not.toMatch(/passwd|outside|repository|physicalLocation/);
+      expect(JSON.stringify(results[0]?.locations), file).not.toMatch(/passwd|outside|repository|physicalLocation/);
     }
   });
 
   it("resolves a relative file against the root and keeps ..-named files that stay inside", () => {
     const run = runOf(report([config([server([finding({ file: "srv/./x/../server.js" }), finding({ file: "/repo/..hidden/s.js" })])])]));
-    expect(run.results.map((r) => r.locations[0].physicalLocation?.artifactLocation.uri)).toEqual(["srv/server.js", "..hidden/s.js"]);
+    expect(run.results.map((r) => r.locations[0]?.physicalLocation?.artifactLocation.uri)).toEqual(["srv/server.js", "..hidden/s.js"]);
   });
 
   it("refuses a path on another Windows drive or a UNC share", () => {
     const options: SarifOptions = { root: "C:\\repo", toolVersion: "1", pathApi: path.win32 };
     for (const file of ["D:\\repo\\s.js", "\\\\server\\share\\s.js", "C:\\repo\\..\\x.js", "C:\\repository\\x.js"]) {
       const run = runOf(report([config([server([finding({ file })])], { filePath: "D:\\home\\mcp.json" })]), options);
-      expect(run.results[0].locations[0].physicalLocation, file).toBeUndefined();
+      expect(run.results[0]?.locations[0]?.physicalLocation, file).toBeUndefined();
     }
   });
 
   it("falls back to the config file inside the root, without a line, when the source is outside it", () => {
-    const [location] = runOf(report([config([server([finding({ file: "/home/me/.npm/x/server.js", line: 9, snippet: "exec(x)" })])])])).results[0].locations;
-    expect(location.physicalLocation).toEqual({ artifactLocation: { uri: ".cursor/mcp.json", uriBaseId: "%SRCROOT%" } });
+    const [location] = runOf(report([config([server([finding({ file: "/home/me/.npm/x/server.js", line: 9, snippet: "exec(x)" })])])])).results[0]?.locations ?? [];
+    expect(location?.physicalLocation).toEqual({ artifactLocation: { uri: ".cursor/mcp.json", uriBaseId: "%SRCROOT%" } });
   });
 
   it("has only a logical location when neither the source nor the config is inside the root", () => {
-    const [location] = runOf(report([config([server([finding({ file: "/home/me/x.js" })])], { filePath: "/home/me/.cursor/mcp.json" })])).results[0].locations;
+    const [location] = runOf(report([config([server([finding({ file: "/home/me/x.js" })])], { filePath: "/home/me/.cursor/mcp.json" })])).results[0]?.locations ?? [];
     expect(location).toEqual({ logicalLocations: [{ name: "fs", fullyQualifiedName: "Cursor/fs" }] });
   });
 
   it("uses the config file for a finding with no file at all", () => {
-    const [location] = runOf(report([config([server([finding({ file: undefined, line: undefined })])])])).results[0].locations;
-    expect(location.physicalLocation?.artifactLocation.uri).toBe(".cursor/mcp.json");
+    const [location] = runOf(report([config([server([(() => { const f = finding(); delete f.file; delete f.line; return f; })()])])])).results[0]?.locations ?? [];
+    expect(location?.physicalLocation?.artifactLocation.uri).toBe(".cursor/mcp.json");
   });
 });
 
 describe("fingerprints", () => {
-  const prints = (r: ScanReport): string[] => runOf(r).results.map((x) => x.partialFingerprints["sovereignMcpAuditor/v1"]);
+  const prints = (r: ScanReport): string[] => runOf(r).results.map((x) => x.partialFingerprints["sovereignMcpAuditor/v1"] ?? "");
 
   it("does not change when the finding moves to another line", () => {
     const a = prints(report([config([server([finding({ line: 3 })])])]));
@@ -197,7 +197,7 @@ describe("fingerprints", () => {
       finding({ snippet: "spawn(x)" }),
     ].map((f) => prints(report([config([server([f])])]))[0]);
     variants.push(prints(report([config([server([finding()], { name: "other" })])]))[0]);
-    for (const v of variants) expect(v.split(":")[0]).not.toBe(base.split(":")[0]);
+    for (const v of variants) expect(v?.split(":")[0]).not.toBe(base?.split(":")[0]);
   });
 
   it("keeps identical findings distinct with an occurrence counter", () => {
@@ -273,13 +273,13 @@ describe("red team: hostile text", () => {
 
   it("restricts rule ids to a safe alphabet", () => {
     const { tool } = runOf(report([config([server([finding({ category: "a b/../c\n<script>" })])])]));
-    expect(tool.driver.rules[0].id).toMatch(/^mcp-auditor\/[A-Za-z0-9._-]+$/);
+    expect(tool.driver.rules[0]?.id).toMatch(/^mcp-auditor\/[A-Za-z0-9._-]+$/);
   });
 
   it("cannot forge a SARIF message link or escape with brackets and backslashes in a server name", () => {
     const { results } = runOf(report([config([server([finding()], { name: "[click me](1) \\[x](2)" })])]));
-    expect(results[0].message.text).toBe("Runs other programs (server \\[click me\\](1) \\\\\\[x\\](2), Cursor)");
-    expect(results[0].message.text).not.toMatch(/(^|[^\\])\[[^\]]*\]\(/);
+    expect(results[0]?.message.text).toBe("Runs other programs (server \\[click me\\](1) \\\\\\[x\\](2), Cursor)");
+    expect(results[0]?.message.text).not.toMatch(/(^|[^\\])\[[^\]]*\]\(/);
   });
 
   it("caps very long names, descriptions, snippets and tool versions", () => {
@@ -299,13 +299,13 @@ describe("red team: hostile text", () => {
 
   it("encodes a hostile path as plain ASCII in the uri", () => {
     const { results } = runOf(report([config([server([finding({ file: `/repo/${hostile}.js` })])])]));
-    expect(results[0].locations[0].physicalLocation?.artifactLocation.uri).toMatch(/^[A-Za-z0-9._~%-]+$/);
+    expect(results[0]?.locations[0]?.physicalLocation?.artifactLocation.uri).toMatch(/^[A-Za-z0-9._~%-]+$/);
   });
 
   it("keeps hostile names from changing the structure: a name that looks like JSON stays text", () => {
     const name = '"},"level":"none","x":{"';
     const log = JSON.parse(formatSarif(report([config([server([finding()], { name })])]), OPTIONS));
     expect(log.runs[0].results[0].level).toBe("error");
-    expect(log.runs[0].results[0].locations[0].logicalLocations[0].name).toBe(name);
+    expect(log.runs[0].results[0]?.locations[0]?.logicalLocations[0].name).toBe(name);
   });
 });

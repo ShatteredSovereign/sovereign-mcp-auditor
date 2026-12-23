@@ -61,7 +61,7 @@ function collectRotatedAndActive(activePath: string, includeRotated: boolean): s
     const pattern = new RegExp(`^${escapedStem}\\.(\\d+)${escapedExt}$`);
     for (const name of fs.readdirSync(dir)) {
       const m = pattern.exec(name);
-      if (!m) continue;
+      if (!m || m[1] === undefined) continue;
       const idx = Number.parseInt(m[1], 10);
       if (Number.isFinite(idx) && idx > 0) {
         rotated.push({ index: idx, fullPath: path.join(dir, name) });
@@ -216,8 +216,8 @@ function formatTable(records: readonly AuditLogRecord[], skippedLines: number): 
     r.latencyMs === null ? "-" : `${r.latencyMs}ms`,
     r.warnings.length > 0 ? sanitizeField(r.warnings.join(", "), 60).text : "-",
   ]);
-  const widths = headers.map((h, col) => Math.max(h.length, ...rows.map((row) => row[col].length)));
-  const pad = (cols: readonly string[]) => cols.map((c, i) => c.padEnd(widths[i])).join("  ").trimEnd();
+  const widths = headers.map((h, col) => Math.max(h.length, ...rows.map((row) => (row[col] ?? "").length)));
+  const pad = (cols: readonly string[]) => cols.map((c, i) => c.padEnd(widths[i] ?? 0)).join("  ").trimEnd();
   const lines = [
     pad(headers),
     pad(widths.map((w) => "-".repeat(w))),

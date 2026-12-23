@@ -10,7 +10,7 @@ export interface UnwrappedCommand {
 
 /** True when `command` + `args` launch the auditor proxy (`node .../mcpProxy.js ...`). */
 export function commandIsProxyLayer(command: string | undefined, args: readonly string[] | undefined): boolean {
-  return command === "node" && !!args && args.length > 0 && args[0].endsWith("mcpProxy.js");
+  return command === "node" && !!args && args.length > 0 && (args[0]?.endsWith("mcpProxy.js") ?? false);
 }
 
 /** True when the newest backup is already a copy of the file that would be saved. */
@@ -49,12 +49,14 @@ export function parseProxyArgs(argv: readonly string[]): ProxyArgs {
       rest = argv.slice(i + 1);
       break;
     }
-    if (!flag.startsWith("--") || i + 1 >= argv.length) return { ok: false, error: `unexpected argument ${JSON.stringify(flag)}` };
-    options[flag.slice(2)] = argv[i + 1];
+    if (flag === undefined || !flag.startsWith("--") || i + 1 >= argv.length) return { ok: false, error: `unexpected argument ${JSON.stringify(flag)}` };
+    const val = argv[i + 1];
+    if (val !== undefined) options[flag.slice(2)] = val;
   }
   if (rest !== null) {
-    if (rest.length === 0) return { ok: false, error: "no server command after --" };
-    return { ok: true, server: options.server, ipc: options.ipc, command: rest[0], args: rest.slice(1) };
+    const cmd = rest[0];
+    if (cmd === undefined) return { ok: false, error: "no server command after --" };
+    return { ok: true, server: options.server, ipc: options.ipc, command: cmd, args: rest.slice(1) };
   }
   if (typeof options.target !== "string") return { ok: false, error: "no server command (expected -- <command> [args...])" };
   let args: unknown;

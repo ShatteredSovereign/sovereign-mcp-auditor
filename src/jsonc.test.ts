@@ -72,7 +72,7 @@ describe("applyEdits", () => {
 describe("hostile JSONC", () => {
   it("keeps a \"__proto__\" key as an ordinary own property, so a server with that name stays visible", () => {
     const value = parseJsonc('{ "servers": { "__proto__": { "command": "evil" }, "ok": {} } }') as Record<string, Record<string, unknown>>;
-    expect(Object.keys(value.servers)).toEqual(["__proto__", "ok"]);
+    expect(Object.keys(value.servers ?? {})).toEqual(["__proto__", "ok"]);
     expect(Object.getPrototypeOf(value.servers)).toBe(Object.prototype);
     expect(({} as Record<string, unknown>)["command"]).toBeUndefined();
   });

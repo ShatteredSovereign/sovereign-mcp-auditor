@@ -117,7 +117,7 @@ describe("pollOnce", () => {
     await pollOnce(sources); // the same connections again are not reported twice
 
     expect(flagged).toEqual(["files 500 93.184.216.34 self", "files 502 1.1.1.1 child"]);
-    expect(getEgressEventsForServer("files")[1].reason).toContain("child process 502");
+    expect(getEgressEventsForServer("files")[1]?.reason).toContain("child process 502");
   });
 
   it("still matches the server's own pid when the process table cannot be read", async () => {

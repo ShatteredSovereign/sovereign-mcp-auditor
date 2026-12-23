@@ -5,3 +5,4 @@ out/
 .env.*
 .vscode-test/
 test/e2e/artifacts/
+coverage/

@@ -86,8 +86,8 @@ export function parseNetstat(output: string): Connection[] {
     const parts = line.trim().split(/\s+/);
     // Proto, LocalAddr, ForeignAddr, State, PID
     if (parts.length < 5 || parts[0] !== "TCP" || parts[3] !== "ESTABLISHED") continue;
-    const pid = Number.parseInt(parts[4], 10);
-    const peer = splitHostPort(parts[2]);
+    const pid = Number.parseInt(parts[4] ?? "", 10);
+    const peer = splitHostPort(parts[2] ?? "");
     if (!peer || Number.isNaN(pid)) continue;
     results.push({ pid, ...peer, proto: "tcp" });
   }
@@ -100,7 +100,7 @@ export function parseLsof(output: string): Connection[] {
   for (const line of output.split(/\r?\n/).slice(1)) {
     const parts = line.trim().split(/\s+/);
     if (parts.length < 9) continue;
-    const pid = Number.parseInt(parts[1], 10);
+    const pid = Number.parseInt(parts[1] ?? "", 10);
     // NAME field: "192.168.1.1:52341->10.0.0.1:443"
     const name = parts.find((part) => part.includes("->")) ?? "";
     const peer = splitHostPort(name.slice(name.indexOf("->") + 2));
@@ -117,9 +117,9 @@ export function parseSs(output: string): Connection[] {
     const parts = line.trim().split(/\s+/);
     if (parts.length < 5 || parts[0] === "State") continue;
     // With a state column: State Recv-Q Send-Q Local Peer Process; without (state filter): Recv-Q Send-Q Local Peer Process
-    const offset = /^\d+$/.test(parts[0]) ? 0 : 1;
+    const offset = /^\d+$/.test(parts[0] ?? "") ? 0 : 1;
     if (offset === 1 && parts[0] !== "ESTAB") continue;
-    const peer = splitHostPort(parts[3 + offset]);
+    const peer = splitHostPort(parts[3 + offset] ?? "");
     const processes = parts.slice(4 + offset).join(" ");
     if (!peer) continue;
     // A socket shared by several processes lists each: users:(("node",pid=1,fd=3),("node",pid=2,fd=3))
