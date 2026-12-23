@@ -212,6 +212,29 @@
     `;
   }
 
+  /** One element with a class and, optionally, text. */
+  function element(tag, className, text) {
+    const el = document.createElement(tag);
+    el.className = className;
+    if (text !== undefined) el.textContent = text;
+    return el;
+  }
+
+  /** One row of the Server Health list, as DOM nodes. */
+  function serverHealthRow(s) {
+    const dotClass = s.successRate === 0 && s.totalCalls > 0 ? 'down' :
+                     s.consecutiveErrors >= 2 ? 'degraded' : 'healthy';
+    const pct = Math.round(s.successRate * 100);
+    const avg = Math.round(s.avgLatencyMs);
+    const row = element('div', 'server-row');
+    row.append(
+      element('div', 'status-dot ' + dotClass),
+      element('div', 'server-name', String(s.name)),
+      element('div', 'server-stats', `${pct}% · avg ${avg}ms · ${s.totalCalls} calls`),
+    );
+    return row;
+  }
+
   // ── Server health ─────────────────────────────────────────────────────────
 
   function renderServerHealth(stats) {
@@ -225,18 +248,9 @@
 
     container.style.display = 'block';
 
-    rows.innerHTML = stats.map(s => {
-      const dotClass = s.successRate === 0 && s.totalCalls > 0 ? 'down' :
-                       s.consecutiveErrors >= 2 ? 'degraded' : 'healthy';
-      const pct = Math.round(s.successRate * 100);
-      const avg = Math.round(s.avgLatencyMs);
-
-      return `<div class="server-row">
-        <div class="status-dot ${dotClass}"></div>
-        <div class="server-name">${escHtml(s.name)}</div>
-        <div class="server-stats">${pct}% · avg ${avg}ms · ${s.totalCalls} calls</div>
-      </div>`;
-    }).join('');
+    // Built with DOM nodes and textContent, never markup strings, so no value from a
+    // server name or its statistics can ever be parsed as HTML.
+    rows.replaceChildren(...stats.map(serverHealthRow));
   }
 
   // ── Monitoring state ──────────────────────────────────────────────────────
