@@ -10,6 +10,7 @@ import { setEditorUserDir } from "./configReader";
 import { dispatchProxyMessage, startIpcServer, type IpcServerHandle } from "./ipcServer";
 import { MonitorController, STATE_MONITORING } from "./monitorController";
 import { InspectorHost, registerAuditAndIntegrity, registerCoreCommands, reportFailure } from "./extensionCommands";
+import { registerStarPrompt } from "./starPromptVscode";
 
 let ipcHandle: IpcServerHandle | null = null;
 let monitorController: MonitorController | null = null;
@@ -19,7 +20,9 @@ export function activate(context: vscode.ExtensionContext): void {
   setEditorUserDir(path.dirname(path.dirname(context.globalStorageUri.fsPath)));
 
   let host: InspectorHost | null = null;
+  const onAuditCompleted = registerStarPrompt(context);
   const controller = new MonitorController(context, {
+    onAuditCompleted,
     getIpcSocketPath: () => ipcHandle?.socketPath() ?? "",
     onMonitoringStateChanged: () => host?.publishMonitoringState(),
     onStatusBarUpdate: () => host?.updateStatusBar(),

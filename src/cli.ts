@@ -15,6 +15,7 @@ import * as path from "path";
 import { runAuditLogCli } from "./auditLogCli";
 import { runCheckUpdate, type CheckUpdateOptions } from "./checkUpdate";
 import { parseCliArgs, USAGE, type CliCommand } from "./cliArgs";
+import { processTerminalFacts, showStarLinks, STAR_LINKS_HELP, type TerminalFacts } from "./cliStarLinks";
 import type { Host } from "./configDiscovery";
 import { feedbackMain, realProcess } from "./feedbackSystem";
 import { runScan, type ScanReport } from "./scan";
@@ -34,6 +35,8 @@ export interface CliIo {
   readonly feedback?: (args: readonly string[]) => Promise<number>;
   /** HTTP client and time limit for check-update; defaults to the built-in fetch. */
   readonly update?: CheckUpdateOptions;
+  /** Terminal and CI facts that decide whether interactive --help adds the Star/Feedback links; defaults to this process (cliStarLinks.ts). */
+  readonly terminal?: (argv: readonly string[]) => TerminalFacts;
 }
 
 /** The package's name and version, or placeholders when package.json is not next to out/. */
@@ -88,7 +91,12 @@ export async function main(argv: readonly string[], io: CliIo): Promise<number> 
     return EXIT_USAGE;
   }
   if (command.kind !== "scan") {
-    io.stdout(command.kind === "help" ? USAGE : version());
+    if (command.kind !== "help") {
+      io.stdout(version());
+      return EXIT_OK;
+    }
+    const facts = (io.terminal ?? processTerminalFacts)(argv);
+    io.stdout(showStarLinks(facts) ? USAGE + STAR_LINKS_HELP : USAGE);
     return EXIT_OK;
   }
 

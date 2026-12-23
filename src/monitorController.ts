@@ -25,6 +25,8 @@ export interface MonitorCallbacks {
   readonly onMonitoringStateChanged: () => void;
   readonly onStatusBarUpdate: () => void;
   readonly onStaticAnalysis: (serverName: string, result: StaticAnalysisResult) => void;
+  /** Called once each time monitoring starts with at least one server (a completed audit). Not called for passive mode, a declined confirmation or a failed start. */
+  readonly onAuditCompleted?: () => void;
 }
 
 export class MonitorController {
@@ -114,6 +116,7 @@ export class MonitorController {
     this.callbacks.onMonitoringStateChanged();
     this.callbacks.onStatusBarUpdate();
     this.startAnalysisAndEgress(settings, configs);
+    this.callbacks.onAuditCompleted?.();
     vscode.window.showInformationMessage(
       `Sovereign MCP Auditor: Monitoring ${this.monitoredServerNames().length} server(s). Restart your AI tool for changes to take effect.`,
       "OK"
