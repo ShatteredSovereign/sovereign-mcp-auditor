@@ -13,6 +13,7 @@
 import * as fs from "fs";
 import * as path from "path";
 import { runAuditLogCli } from "./auditLogCli";
+import { runCheckUpdate, type CheckUpdateOptions } from "./checkUpdate";
 import { parseCliArgs, USAGE, type CliCommand } from "./cliArgs";
 import type { Host } from "./configDiscovery";
 import { feedbackMain, realProcess } from "./feedbackSystem";
@@ -31,6 +32,8 @@ export interface CliIo {
   readonly scanner?: SourceScanner;
   /** Runs the feedback command with the arguments after the word feedback; defaults to the real terminal, browser and gh (feedbackSystem.ts). */
   readonly feedback?: (args: readonly string[]) => Promise<number>;
+  /** HTTP client and time limit for check-update; defaults to the built-in fetch. */
+  readonly update?: CheckUpdateOptions;
 }
 
 /** The package's name and version, or placeholders when package.json is not next to out/. */
@@ -71,6 +74,10 @@ export async function main(argv: readonly string[], io: CliIo): Promise<number> 
   if (argv[0] === "feedback") {
     const run = io.feedback ?? ((args) => feedbackMain(args, packageInfo(), "sovereign-mcp-auditor", undefined, realProcess()));
     return run(argv.slice(1));
+  }
+  if (argv[0] === "check-update") {
+    // The only command that contacts the network, and only because the user asked.
+    return runCheckUpdate(argv.slice(1), packageInfo(), { out: (text) => io.stdout(text.replace(/\n$/, "")), err: (text) => io.stderr(text.replace(/\n$/, "")) }, { ...io.update, command: "sovereign-mcp-auditor" });
   }
   if (argv[0] === "audit-log") {
     return runAuditLogCli(argv.slice(1), io);
