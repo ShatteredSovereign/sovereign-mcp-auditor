@@ -81,6 +81,10 @@
         "title": "Sovereign MCP Auditor: Report a Bug or Request a Feature"
       },
       {
+        "command": "sovereign-mcp-auditor.starOnGitHub",
+        "title": "Sovereign MCP Auditor: Star on GitHub"
+      },
+      {
         "command": "sovereign-mcp-auditor.openAuditLog",
         "title": "Sovereign MCP Auditor: Open Audit Log"
       },

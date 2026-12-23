@@ -435,6 +435,18 @@ From the terminal, `sovereign-mcp-auditor feedback` (or `npx sovereign-mcp-audit
 
 Before the draft is shown, home-directory paths, API keys and tokens, e-mail addresses and environment-variable values are removed. That is pattern matching, so it can miss an unusual secret: read the draft before you submit it. The draft does not include any MCP traffic.
 
+## Star on GitHub and the one-time prompt
+
+In the editor, the Command Palette has **Sovereign MCP Auditor: Star on GitHub**. It opens [the repository](https://github.com/ShatteredSovereign/sovereign-mcp-auditor) in your browser, where you can star it yourself.
+
+After your third completed audit, the extension shows one notification with **Star on GitHub**, **Send Feedback** and **Don't ask again**. An audit here is one time monitoring starts with at least one MCP server; passive mode with no servers does not count. **Send Feedback** runs the same [Report a Bug or Request a Feature](#report-a-bug-or-request-a-feature) flow as the Command Palette. The notification is not modal and does not block anything.
+
+It appears at most once per installation. The extension records that it was shown before it appears, so whichever button you press, or if you close it, it does not come back, including after a reload. The count and that flag live in VS Code's own extension storage on your machine.
+
+Starring is never automatic: the button only opens the repository page, and GitHub asks you to sign in and star it there. The prompt makes no network requests, uses no GitHub sign-in or token, and sends no telemetry.
+
+On the command line, `--help` and `feedback --help` end with the repository and feedback links, and an interactive `feedback` draft ends with one line pointing to the repository. These lines appear only when a person is reading in a terminal: they are left out when output is piped, when standard input is not a terminal, when a CI variable such as `CI` or `GITHUB_ACTIONS` is set, and when `--json` or `--format json` or `--format sarif` is used. There is no install script and nothing is printed after commands other than help and `feedback`.
+
 ## Development
 
 ```sh

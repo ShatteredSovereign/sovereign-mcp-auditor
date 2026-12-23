@@ -8,9 +8,44 @@ export const fake = {
   messages: [] as Array<{ level: "info" | "warning" | "error"; text: string; items: string[] }>,
   /** Answers for the next notifications, in order; undefined means "dismissed". */
   answers: [] as Array<string | undefined>,
+  /** Commands registered through commands.registerCommand. */
+  registered: new Map<string, (...args: unknown[]) => unknown>(),
+  /** Calls to commands.executeCommand. */
+  executed: [] as Array<{ command: string; args: unknown[] }>,
+  /** URLs passed to env.openExternal. */
+  opened: [] as string[],
+  openResult: true,
   reset(): void {
     this.messages = [];
     this.answers = [];
+    this.registered = new Map();
+    this.executed = [];
+    this.opened = [];
+    this.openResult = true;
+  },
+};
+
+export const commands = {
+  registerCommand(command: string, callback: (...args: unknown[]) => unknown): { dispose(): void } {
+    fake.registered.set(command, callback);
+    return { dispose: () => void fake.registered.delete(command) };
+  },
+  async executeCommand(command: string, ...args: unknown[]): Promise<unknown> {
+    fake.executed.push({ command, args });
+    return fake.registered.get(command)?.(...args);
+  },
+};
+
+export const env = {
+  async openExternal(uri: { toString(): string }): Promise<boolean> {
+    fake.opened.push(uri.toString());
+    return fake.openResult;
+  },
+};
+
+export const Uri = {
+  parse(value: string): { toString(): string } {
+    return { toString: () => value };
   },
 };
 

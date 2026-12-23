@@ -4,6 +4,9 @@
 
 ### Added
 
+- **Star on GitHub** command in the Command Palette, which opens the repository in the browser. After the third completed audit (monitoring started with at least one MCP server), the extension shows a one-time, non-blocking notification with **Star on GitHub**, **Send Feedback** (the existing Report a Bug or Request a Feature flow) and **Don't ask again**. It is marked as shown before it appears, so it never appears twice. Opening the repository uses no GitHub sign-in or token, and the prompt makes no network requests.
+- Command line: `--help`, `feedback --help` and an interactive `feedback` draft show the repository and feedback links only when run by a person in a terminal. Output is unchanged when piped, in CI, or with `--json` or `--format json|sarif`. No install script was added.
+
 - `check-update [--json]` CLI subcommand: asks the npm registry once whether a newer version is published, and prints the upgrade command when one is. It is manual only: nothing checks for updates on startup or in the background, and every other command stays offline. A package that is not on npm is reported as not published (exit 0); offline, a timeout (5 seconds) or an unusable response exits 2 with a short message and no stack trace.
 
 ## 0.3.0 (2026-12-22)

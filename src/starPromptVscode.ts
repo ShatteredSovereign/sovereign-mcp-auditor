@@ -1,0 +1,35 @@
+/**
+ * @file starPromptVscode.ts
+ * @description Wires the one-time Star/Feedback prompt (starPrompt.ts) into
+ * VS Code: counts completed audits reported by the monitor, and registers
+ * "Sovereign MCP Auditor: Star on GitHub".
+ */
+
+import * as vscode from "vscode";
+import { StarPrompt, type StarPromptUi } from "./starPrompt";
+
+export const STAR_COMMAND = "sovereign-mcp-auditor.starOnGitHub";
+const REPORT_ISSUE_COMMAND = "sovereign-mcp-auditor.reportIssue";
+
+function vscodeUi(): StarPromptUi {
+  return {
+    showInformationMessage: (message, ...actions) => vscode.window.showInformationMessage(message, ...actions),
+    openExternal: (url) => vscode.env.openExternal(vscode.Uri.parse(url, true)),
+    sendFeedback: () => vscode.commands.executeCommand(REPORT_ISSUE_COMMAND),
+    // A prompt is a courtesy; its failures go to the extension host log, not to the user.
+    logFailure: (error) => console.error("Sovereign MCP Auditor star prompt:", error),
+  };
+}
+
+/**
+ * Register the Star on GitHub command.
+ *
+ * @returns Call this once per completed audit (pass it as MonitorController's onAuditCompleted).
+ */
+export function registerStarPrompt(context: vscode.ExtensionContext): () => void {
+  const prompt = new StarPrompt(context.globalState, vscodeUi());
+  context.subscriptions.push(vscode.commands.registerCommand(STAR_COMMAND, () => prompt.openRepository()));
+  return () => {
+    void prompt.recordAudit();
+  };
+}
