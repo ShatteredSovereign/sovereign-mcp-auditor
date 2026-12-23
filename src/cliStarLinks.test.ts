@@ -4,6 +4,8 @@
  * Process-level tests run the compiled CLI in out/, as scripts/check-cli.mjs does.
  */
 import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { describe, expect, it } from "vitest";
 import { main } from "./cli";
@@ -201,32 +203,43 @@ describe("compiled CLI process output", () => {
 describe.skipIf(process.platform === "win32")("compiled CLI in a pseudo-terminal (Linux and macOS)", () => {
   const cli = path.join(__dirname, "..", "out", "cli.js");
 
+  /**
+   * Run the compiled CLI with a pseudo-terminal on its stdin and stdout.
+   * util-linux script (Linux) takes the command with -c; BSD script (macOS)
+   * takes it as trailing arguments. Output goes to a file rather than through a
+   * pipe, so script sees a terminal on its own stdout too.
+   */
   function tty(args: string[], env: Record<string, string> = {}): string {
     const clean: Record<string, string | undefined> = { ...process.env };
     for (const name of ["CI", "CONTINUOUS_INTEGRATION", "GITHUB_ACTIONS", "BUILD_NUMBER", "TF_BUILD"]) delete clean[name];
-    const quote = (s: string): string => "'" + s.replace(/'/g, "'\\''") + "'";
-    const command = [process.execPath, cli, ...args].map(quote).join(" ");
-    const result = spawnSync("script", ["-qec", command, "/dev/null"], { encoding: "utf8", env: { ...clean, ...env }, stdio: ["ignore", "pipe", "pipe"] });
-    return result.stdout.replace(/\r/g, "");
+    const dir = mkdtempSync(path.join(tmpdir(), "cli-tty-"));
+    const typescript = path.join(dir, "typescript.txt");
+    try {
+      const quote = (s: string): string => "'" + s.replace(/'/g, "'\\''") + "'";
+      const command = [process.execPath, cli, ...args].map(quote).join(" ");
+      const scriptArgs =
+        process.platform === "darwin" ? ["-q", typescript, "/bin/sh", "-c", command] : ["-qec", command, typescript];
+      const result = spawnSync("script", scriptArgs, { encoding: "utf8", env: { ...clean, ...env }, stdio: ["ignore", "pipe", "pipe"] });
+      expect(result.error, "the script utility is needed for the pseudo-terminal test").toBeUndefined();
+      return readFileSync(typescript, "utf8").replace(/\r/g, "");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   }
 
   it("shows the links in --help and feedback --help for a person at a terminal", () => {
-    const probe = spawnSync("script", ["--version"], { encoding: "utf8" });
-    if (probe.error) return; // No util-linux/BSD script here; the unit tests still cover the decision.
     expect(tty(["--help"])).toContain("Star it on GitHub: " + REPOSITORY_URL);
     expect(tty(["feedback", "--help"])).toContain("Star it on GitHub: " + REPOSITORY_URL);
   });
 
   it("shows the star line after an interactive feedback draft", () => {
-    const probe = spawnSync("script", ["--version"], { encoding: "utf8" });
-    if (probe.error) return;
     expect(tty(["feedback", "--bug", "--title", "T", "--message", "M", "--no-open"])).toContain("a star helps others find it: " + REPOSITORY_URL);
   });
 
   it("stays silent in a terminal when CI=true or JSON is requested", () => {
-    const probe = spawnSync("script", ["--version"], { encoding: "utf8" });
-    if (probe.error) return;
-    expect(tty(["--help"], { CI: "true" })).not.toContain("Star it on GitHub");
+    const plain = tty(["--help"], { CI: "true" });
+    expect(plain).toContain("Usage: sovereign-mcp-auditor scan");
+    expect(plain).not.toContain("Star it on GitHub");
     expect(tty(["feedback", "--help"], { GITHUB_ACTIONS: "true" })).not.toContain("Star it on GitHub");
     expect(tty(["--help", "--json"])).not.toContain("Star it on GitHub");
   });
