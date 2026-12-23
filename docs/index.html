@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Sovereign MCP Auditor — a traffic inspector for MCP servers</title>
-  <meta name="description" content="Free and open source traffic inspector for MCP servers in Cursor, VS Code and Claude Desktop, plus a read-only command-line scan of Claude Code, Windsurf, Devin, OpenClaw and Hermes Agent MCP configs." />
+  <title>Sovereign MCP Auditor · a traffic inspector for MCP servers</title>
+  <meta name="description" content="Free and open source traffic inspector for MCP servers in VS Code, Grok Build and Claude Desktop, plus a read-only command-line scan of MCP configs from Grok Build, Claude Code, Windsurf, Devin, OpenClaw and Hermes Agent." />
   <meta property="og:title" content="Sovereign MCP Auditor" />
-  <meta property="og:description" content="Free and open source traffic inspector for MCP servers in Cursor, VS Code and Claude Desktop." />
+  <meta property="og:description" content="Free and open source traffic inspector for MCP servers in VS Code, Grok Build and Claude Desktop." />
   <meta property="og:type" content="website" />
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -253,7 +253,7 @@
 
   <div class="hero">
     <div class="badge-row">
-      <span class="badge">VS Code + Cursor</span>
+      <span class="badge">VS Code + Grok Build</span>
       <span class="badge">Free</span>
       <span class="badge">Open source (MIT)</span>
     </div>
@@ -262,7 +262,9 @@
     <p class="tagline">See what your AI tools are doing with MCP. A traffic inspector that logs the calls between your AI tool and the local MCP servers it launches, with latency and errors per server.</p>
 
     <div class="cta-group">
-      <a href="https://github.com/ShatteredSovereign/sovereign-mcp-auditor#install" class="btn-primary">Install from GitHub</a>
+      <a href="https://marketplace.visualstudio.com/items?itemName=TylerTolbert.sovereign-mcp-auditor" class="btn-primary">Install from VS Code Marketplace</a>
+      <a href="https://open-vsx.org/extension/TylerTolbert/sovereign-mcp-auditor" class="btn-secondary">Install from Open VSX</a>
+      <a href="https://github.com/ShatteredSovereign/sovereign-mcp-auditor#install" class="btn-secondary">Install from GitHub</a>
       <a href="https://github.com/ShatteredSovereign/sovereign-mcp-auditor" class="btn-secondary">View source on GitHub</a>
     </div>
   </div>
@@ -340,14 +342,14 @@
     <p class="section-label">Supported harnesses</p>
     <h2>Which tools' MCP configs it reads.</h2>
     <p class="problem-text">
-      The extension monitors and rewrites only Cursor, VS Code and Claude Desktop configs. The command-line scan reads all of the configs below and writes none. Paths come from each tool's own documentation, linked in the
+      The extension monitors and rewrites only Grok Build, VS Code and Claude Desktop configs. The command-line scan reads all of the configs below and writes none. Paths come from each tool's own documentation, linked in the
       <a href="https://github.com/ShatteredSovereign/sovereign-mcp-auditor#supported-harnesses">README</a>, which also lists what is not covered.
     </p>
     <div class="table-wrap">
       <table class="harness-table">
         <thead><tr><th>Tool</th><th>Config read</th><th>CLI scan</th><th>Extension</th></tr></thead>
         <tbody>
-          <tr><td>Cursor</td><td><code>.cursor/mcp.json</code>, <code>~/.cursor/mcp.json</code></td><td>yes</td><td>yes</td></tr>
+          <tr><td>Grok Build</td><td><code>.grok/config.toml</code>, <code>~/.grok/config.toml</code> (TOML); also <code>.cursor/mcp.json</code>, <code>~/.cursor/mcp.json</code></td><td>yes</td><td><code>.cursor/mcp.json</code> only</td></tr>
           <tr><td>VS Code (incl. GitHub Copilot)</td><td><code>.vscode/mcp.json</code>, <code>.vscode/settings.json</code>, user <code>mcp.json</code></td><td>yes</td><td>yes</td></tr>
           <tr><td>Claude Desktop</td><td><code>claude_desktop_config.json</code></td><td>yes</td><td>yes</td></tr>
           <tr><td>Claude Code</td><td><code>.mcp.json</code>, <code>~/.claude.json</code> (user and local scope), managed files</td><td>yes</td><td>no</td></tr>
@@ -362,6 +364,7 @@
 
   <footer>
     <p>Free and open source under the <a href="https://github.com/ShatteredSovereign/sovereign-mcp-auditor/blob/main/LICENSE">MIT license</a> · &copy; 2026 Infinite Systems LLC</p>
+    <p style="margin-top:8px;">Command-line scan on npm: <a href="https://www.npmjs.com/package/sovereign-mcp-auditor">sovereign-mcp-auditor</a> (<code>npx sovereign-mcp-auditor scan</code>)</p>
     <p style="margin-top:8px;">Questions or bugs? <a href="https://github.com/ShatteredSovereign/sovereign-mcp-auditor/issues">Open an issue on GitHub</a></p>
   </footer>
 

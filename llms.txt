@@ -1,0 +1,30 @@
+# Sovereign MCP Auditor
+
+> A traffic inspector for Model Context Protocol (MCP) servers in VS Code, Grok Build and Claude Desktop, plus a read-only command-line scan that finds the MCP configs of Grok Build, VS Code, Claude Desktop, Claude Code, Windsurf, Devin, OpenClaw and Hermes Agent and statically scans local server source. MIT licensed, no runtime dependencies, no telemetry.
+
+## What it does
+
+- Extension: logs proxied MCP calls with latency and errors, checks tool definitions for changes and hidden characters, scans local server source, watches outbound connections, and keeps a local JSONL audit log.
+- CLI: `npx sovereign-mcp-auditor scan [--workspace <dir>] [--format text|json|sarif] [--fail-on <level>] [--no-global]`. Read-only. Exit codes: 0 clean, 1 finding at or above --fail-on, 2 usage error, 3 some config files unreadable.
+- Other CLI commands: `audit-log`, `feedback`, `check-update` (manual only).
+- GitHub Action: `action.yml`, runs the scan and can upload SARIF.
+
+## Config files read
+
+- Grok Build: `<workspace>/.grok/config.toml`, `~/.grok/config.toml` (TOML, CLI only); `<workspace>/.cursor/mcp.json`, `~/.cursor/mcp.json` (JSONC).
+- VS Code: `.vscode/mcp.json`, `.vscode/settings.json`, the editor's user `mcp.json` and `settings.json`.
+- Claude Desktop, Claude Code, Windsurf, Devin, OpenClaw (JSON5), Hermes Agent (YAML subset). Full table: README "Supported harnesses".
+
+## Limits
+
+- Static analysis is pattern matching, not a parser or data-flow analysis.
+- Servers run through npx/uvx, remote servers, inline code and compiled programs are listed as not scanned.
+- The extension monitors only the Grok Build compatibility files, VS Code and Claude Desktop configs.
+
+## Docs
+
+- [README](README.md)
+- [CHANGELOG](CHANGELOG.md)
+- [CONTRIBUTING](CONTRIBUTING.md)
+- [SECURITY](SECURITY.md)
+- Source: https://github.com/ShatteredSovereign/sovereign-mcp-auditor

@@ -1,0 +1,112 @@
+name: Release
+
+# Runs when a version tag (v1.2.3) is pushed. Verifies the tagged commit, publishes the npm
+# package with provenance through npm trusted publishing (OIDC, no stored token), packages the
+# .vsix, and attaches the .vsix and the npm tarball to the GitHub Release for the tag.
+#
+# One-time setup: on npmjs.com, the package's settings must list this repository and the
+# workflow file "release.yml" as a trusted publisher.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    timeout-minutes: 20
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - name: The tag must match package.json
+        shell: bash
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          if [ "${GITHUB_REF_NAME}" != "v${version}" ]; then
+            echo "Tag ${GITHUB_REF_NAME} does not match package.json version ${version}"
+            exit 1
+          fi
+      - run: npm ci
+      - run: npm audit --audit-level=low
+      - run: npm run check
+      - run: npm run lint
+      - run: npm run test:coverage
+      - run: npm run check:package
+      - run: node scripts/check-cli.mjs
+      - run: node scripts/check-npm-package.mjs
+      - run: xvfb-run -a npm run test:e2e
+      - name: Build the release files
+        shell: bash
+        run: |
+          mkdir -p release
+          npx vsce package --out "release/sovereign-mcp-auditor-$(node -p "require('./package.json').version").vsix"
+          npm pack --ignore-scripts --pack-destination release
+          ls -l release
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-files
+          path: release/
+          if-no-files-found: error
+
+  publish-npm:
+    needs: verify
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # npm trusted publishing (OIDC) and provenance
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          cache: npm
+      # Trusted publishing needs npm 11.5.1 or newer.
+      - run: npm install -g npm@^11.5.1
+      - run: npm ci
+      - run: npm run compile
+      - name: Publish (skip if this version is already on npm, so a re-run can finish the release)
+        shell: bash
+        run: |
+          spec="$(node -p "require('./package.json').name + '@' + require('./package.json').version")"
+          if npm view "${spec}" version >/dev/null 2>&1; then
+            echo "${spec} is already on npm; not publishing again."
+          else
+            npm publish --provenance --access public
+          fi
+
+  github-release:
+    needs: [verify, publish-npm]
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: release-files
+          path: release
+      - name: Attach the .vsix and npm tarball to the GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          ls -l release
+          if gh release view "${TAG}" --repo "${REPO}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" release/* --repo "${REPO}" --clobber
+          else
+            gh release create "${TAG}" release/* --repo "${REPO}" --title "${TAG}" --generate-notes --verify-tag
+          fi

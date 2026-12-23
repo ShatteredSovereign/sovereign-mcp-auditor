@@ -25,6 +25,8 @@
  * | `devin-user`                   | `~/.config/devin/mcp_config.json`            | `mcpServers`                    | global    | no        |
  * | `openclaw`                     | `~/.openclaw/openclaw.json` (JSON5)          | `mcp.servers`                   | global    | no        |
  * | `hermes`                       | `~/.hermes/config.yaml` (YAML)               | `mcp_servers`                   | global    | no        |
+ * | `grok-project`                 | `<workspace>/.grok/config.toml` (TOML)       | `mcp_servers`                   | workspace | no        |
+ * | `grok-user`                    | `~/.grok/config.toml` (TOML)                 | `mcp_servers`                   | global    | no        |
  *
  * Files added for other harnesses are read only. Enable Monitoring never
  * rewrites them: their tools rewrite some of them themselves (Claude Code
@@ -40,6 +42,7 @@ import {
   claudeDesktopConfigPath,
   defaultVsCodeUserDir,
   devinUserConfigPath,
+  grokUserConfigPath,
   hermesConfigPath,
   openClawConfigPath,
   windsurfConfigPaths,
@@ -66,6 +69,8 @@ export const CONFIG_SOURCES = [
   "devin-user",
   "openclaw",
   "hermes",
+  "grok-project",
+  "grok-user",
 ] as const;
 
 /** Where an MCP config came from. */
@@ -126,12 +131,12 @@ const MCP_SERVERS: ReadonlyArray<readonly string[]> = [["mcpServers"]];
 const jsonc = (harness: string, serverMaps: ReadonlyArray<readonly string[]>, rewritable: boolean): SourceInfo => ({ harness, format: "jsonc", rewritable, serverMaps });
 
 const SOURCE_INFO: Record<McpConfigSource, SourceInfo> = {
-  "cursor-mcp": jsonc("Cursor", [["mcpServers"], []], true),
+  "cursor-mcp": jsonc("Grok Build", [["mcpServers"], []], true),
   "vscode-mcp": jsonc("VS Code", [["servers"]], true),
   "vscode-settings": jsonc("VS Code", SETTINGS_SERVER_MAPS, true),
-  "vscode-user-mcp": jsonc("VS Code / Cursor", [["servers"]], true),
-  "vscode-user-settings": jsonc("VS Code / Cursor", SETTINGS_SERVER_MAPS, true),
-  "cursor-global": jsonc("Cursor", MCP_SERVERS, true),
+  "vscode-user-mcp": jsonc("VS Code / Grok Build", [["servers"]], true),
+  "vscode-user-settings": jsonc("VS Code / Grok Build", SETTINGS_SERVER_MAPS, true),
+  "cursor-global": jsonc("Grok Build", MCP_SERVERS, true),
   "claude-desktop": jsonc("Claude Desktop", MCP_SERVERS, true),
   "claude-code-project": jsonc("Claude Code", MCP_SERVERS, false),
   "claude-code-user": jsonc("Claude Code", MCP_SERVERS, false),
@@ -144,6 +149,8 @@ const SOURCE_INFO: Record<McpConfigSource, SourceInfo> = {
   "devin-user": jsonc("Devin", MCP_SERVERS, false),
   openclaw: { harness: "OpenClaw", format: "json5", rewritable: false, serverMaps: [["mcp", "servers"]] },
   hermes: { harness: "Hermes Agent", format: "yaml", rewritable: false, serverMaps: [["mcp_servers"]] },
+  "grok-project": { harness: "Grok Build", format: "toml", rewritable: false, serverMaps: [["mcp_servers"]] },
+  "grok-user": { harness: "Grok Build", format: "toml", rewritable: false, serverMaps: [["mcp_servers"]] },
   unknown: jsonc("unknown", [["mcpServers"], ["servers"], ...SETTINGS_SERVER_MAPS, []], false),
 };
 
@@ -167,7 +174,8 @@ type Entry = Omit<ConfigLocation, "serverMaps">;
 function workspaceEntries(root: string, p: path.PlatformPath): Entry[] {
   const at = (source: McpConfigSource, label: string, ...parts: string[]): Entry => ({ source, scope: "workspace", filePath: p.join(root, ...parts), label, confineTo: root });
   return [
-    at("cursor-mcp", "Cursor workspace mcp.json", ".cursor", "mcp.json"),
+    at("cursor-mcp", "Grok Build workspace .cursor/mcp.json", ".cursor", "mcp.json"),
+    at("grok-project", "Grok Build project .grok/config.toml", ".grok", "config.toml"),
     at("vscode-mcp", "VS Code workspace mcp.json", ".vscode", "mcp.json"),
     at("vscode-settings", "VS Code workspace settings.json", ".vscode", "settings.json"),
     at("claude-code-project", "Claude Code project .mcp.json", ".mcp.json"),
@@ -184,7 +192,7 @@ function globalEntries(inputs: LocationInputs, p: path.PlatformPath): Entry[] {
   const entries: Entry[] = [
     at("vscode-user-mcp", "editor user mcp.json", p.join(userDir, "mcp.json")),
     at("vscode-user-settings", "editor user settings.json", p.join(userDir, "settings.json")),
-    at("cursor-global", "Cursor global ~/.cursor/mcp.json", p.join(inputs.home, ".cursor", "mcp.json")),
+    at("cursor-global", "Grok Build global ~/.cursor/mcp.json", p.join(inputs.home, ".cursor", "mcp.json")),
     at("claude-desktop", "Claude Desktop config", claudeDesktopConfigPath(inputs)),
     at("claude-code-user", "Claude Code user scope (~/.claude.json)", claudeJson),
   ];
@@ -198,7 +206,8 @@ function globalEntries(inputs: LocationInputs, p: path.PlatformPath): Entry[] {
     ...windsurfConfigPaths(inputs).map(({ channel, filePath }) => at("windsurf", `Windsurf ${channel} mcp_config.json`, filePath)),
     at("devin-user", "Devin user mcp_config.json", devinUserConfigPath(inputs)),
     at("openclaw", "OpenClaw openclaw.json", openClawConfigPath(inputs)),
-    at("hermes", "Hermes Agent config.yaml", hermesConfigPath(inputs))
+    at("hermes", "Hermes Agent config.yaml", hermesConfigPath(inputs)),
+    at("grok-user", "Grok Build user config.toml", grokUserConfigPath(inputs))
   );
   return entries;
 }

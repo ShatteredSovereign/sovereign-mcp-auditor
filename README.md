@@ -1,12 +1,12 @@
 # Sovereign MCP Auditor
 
-[![VS Code Marketplace](https://vsmarketplacebadges.dev/version-short/TylerTolbert.sovereign-mcp-auditor.svg)](https://marketplace.visualstudio.com/items?itemName=TylerTolbert.sovereign-mcp-auditor) [![Open VSX](https://img.shields.io/open-vsx/v/TylerTolbert/sovereign-mcp-auditor?label=Open%20VSX)](https://open-vsx.org/extension/TylerTolbert/sovereign-mcp-auditor)
+[![VS Code Marketplace](https://vsmarketplacebadges.dev/version-short/TylerTolbert.sovereign-mcp-auditor.svg)](https://marketplace.visualstudio.com/items?itemName=TylerTolbert.sovereign-mcp-auditor) [![Open VSX](https://img.shields.io/open-vsx/v/TylerTolbert/sovereign-mcp-auditor?label=Open%20VSX)](https://open-vsx.org/extension/TylerTolbert/sovereign-mcp-auditor) [![npm](https://img.shields.io/npm/v/sovereign-mcp-auditor)](https://www.npmjs.com/package/sovereign-mcp-auditor) [![CI](https://github.com/ShatteredSovereign/sovereign-mcp-auditor/actions/workflows/ci.yml/badge.svg)](https://github.com/ShatteredSovereign/sovereign-mcp-auditor/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/github/license/ShatteredSovereign/sovereign-mcp-auditor)](LICENSE)
 
 **See what your AI tools are doing with MCP.**
 
 Built by Tyler Tolbert · Infinite Systems LLC
 
-A traffic inspector for [Model Context Protocol](https://modelcontextprotocol.io) servers. It logs every call between your AI tool and each MCP server it launches, shows latency and errors per server, and can scan server source code and watch for unexpected network connections. Traffic monitoring works with Cursor, VS Code (including GitHub Copilot's MCP servers, which live in VS Code's config) and Claude Desktop. A read-only [command-line scan](#command-line-scan) also reads the MCP configs of Claude Code, Windsurf, Devin, OpenClaw and Hermes Agent and statically scans their servers. See [Supported harnesses](#supported-harnesses).
+A traffic inspector for [Model Context Protocol](https://modelcontextprotocol.io) servers. It logs every call between your AI tool and each MCP server it launches, shows latency and errors per server, and can scan server source code and watch for unexpected network connections. Traffic monitoring works with Grok Build (through its `.cursor/mcp.json` files), VS Code (including GitHub Copilot's MCP servers, which live in VS Code's config) and Claude Desktop. A read-only [command-line scan](#command-line-scan) also reads Grok Build's native `.grok/config.toml` files and the MCP configs of Claude Code, Windsurf, Devin, OpenClaw and Hermes Agent, and statically scans their servers. See [Supported harnesses](#supported-harnesses).
 
 **Free and open source (MIT).**
 
@@ -23,7 +23,7 @@ The report, the raw `results.json` and the scripts to reproduce it are in [docs/
 npx sovereign-mcp-auditor scan
 ```
 
-Run it in a project folder. It reads the MCP configs of Cursor, VS Code, Claude Desktop, Claude Code, Windsurf, Devin, OpenClaw and Hermes Agent in that folder and in your home folder, statically scans the source of each local server it finds, and prints one entry per server. It is **read-only**: it writes no file, starts no server and sends nothing anywhere. It needs Node.js 22.13 or newer and has no other dependency.
+Run it in a project folder. It reads the MCP configs of Grok Build, VS Code, Claude Desktop, Claude Code, Windsurf, Devin, OpenClaw and Hermes Agent in that folder and in your home folder, statically scans the source of each local server it finds, and prints one entry per server. It is **read-only**: it writes no file, starts no server and sends nothing anywhere. It needs Node.js 22.13 or newer and has no other dependency.
 
 ```text
 Servers (3):
@@ -51,7 +51,7 @@ For GitHub code scanning and other tools, `--format sarif` prints SARIF 2.1.0, a
 
 ## Install
 
-You need VS Code 1.85+ or Cursor. Each [GitHub Release](https://github.com/ShatteredSovereign/sovereign-mcp-auditor/releases) has the `.vsix` that CI built for that tag.
+You need VS Code 1.85+ or a compatible editor such as Grok Build, VSCodium or Windsurf. Install from the [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=TylerTolbert.sovereign-mcp-auditor), from [Open VSX](https://open-vsx.org/extension/TylerTolbert/sovereign-mcp-auditor), or from the `.vsix` on GitHub Releases. Each [GitHub Release](https://github.com/ShatteredSovereign/sovereign-mcp-auditor/releases) has the `.vsix` that CI built for that tag.
 
 ### Option 1: install the latest release
 
@@ -97,7 +97,7 @@ cursor --install-extension sovereign-mcp-auditor-*.vsix   # or: code --install-e
 
 ## Command-line scan
 
-`sovereign-mcp-auditor scan` finds the MCP configs of every [supported harness](#supported-harnesses) on your machine and runs the same static analysis as the extension over each local server's source. It needs only Node.js (no VS Code) and is **read-only**: it never writes a file. Once the package is on npm, `npx sovereign-mcp-auditor scan` runs it (see the [quickstart](#quickstart-scan-your-mcp-servers-in-10-seconds)); until then, run it from a clone:
+`sovereign-mcp-auditor scan` finds the MCP configs of every [supported harness](#supported-harnesses) on your machine and runs the same static analysis as the extension over each local server's source. It needs only Node.js (no VS Code) and is **read-only**: it never writes a file. `npx sovereign-mcp-auditor scan` runs it from [npm](https://www.npmjs.com/package/sovereign-mcp-auditor) (see the [quickstart](#quickstart-scan-your-mcp-servers-in-10-seconds)). To run it from a clone instead:
 
 ```sh
 git clone https://github.com/ShatteredSovereign/sovereign-mcp-auditor.git
@@ -222,7 +222,8 @@ What it offers instead: it runs entirely offline with no account and no dependen
 
 | Harness | Files | Format | CLI scan | Extension (monitoring and its scan) |
 | --- | --- | --- | --- | --- |
-| Cursor | `<workspace>/.cursor/mcp.json`, `~/.cursor/mcp.json` | JSONC | yes | yes |
+| Grok Build | `<workspace>/.grok/config.toml`, `~/.grok/config.toml` (`$GROK_HOME/config.toml` when `GROK_HOME` is set): `[mcp_servers.<name>]` tables | TOML | yes | no |
+| Grok Build (compatibility files) | `<workspace>/.cursor/mcp.json`, `~/.cursor/mcp.json`, which Grok Build also loads | JSONC | yes | yes |
 | VS Code (incl. GitHub Copilot) | `<workspace>/.vscode/mcp.json`, `<workspace>/.vscode/settings.json`, the running editor's user `mcp.json` and `settings.json` | JSONC | yes | yes |
 | Claude Desktop | `claude_desktop_config.json` (`%APPDATA%\Claude`, `~/Library/Application Support/Claude`) | JSONC | yes | yes |
 | Claude Code | `<workspace>/.mcp.json` (project scope); `~/.claude.json` `mcpServers` (user scope) and `projects["<workspace>"].mcpServers` (local scope), moved by `CLAUDE_CONFIG_DIR`; `managed-mcp.json` and `managed-settings.json` (`managedMcpServers`) in `/etc/claude-code`, `/Library/Application Support/ClaudeCode` or `C:\Program Files\ClaudeCode` | JSONC | yes | no |
@@ -231,17 +232,17 @@ What it offers instead: it runs entirely offline with no account and no dependen
 | OpenClaw | `~/.openclaw/openclaw.json` `mcp.servers`, moved by `OPENCLAW_CONFIG_PATH`, `OPENCLAW_STATE_DIR` or `OPENCLAW_HOME` | JSON5 | yes | no |
 | Hermes Agent (Nous Research) | `~/.hermes/config.yaml` `mcp_servers` (`%LOCALAPPDATA%\hermes` on native Windows), moved by `HERMES_HOME` | YAML (a plain subset; see Limits) | yes | no |
 
-The extension still monitors, rewrites and scans only the Cursor, VS Code and Claude Desktop files; it does not read the others. The CLI reads all of them and writes none. The newer harnesses are left out of Enable Monitoring on purpose. Claude Code keeps account state in `~/.claude.json` and rewrites that file itself. OpenClaw and Hermes configs are not JSONC, so the auditor's comment-preserving editor cannot round-trip them. Traffic monitoring for these harnesses would need the proxy wired into each tool's own config. That is not built.
+The extension still monitors, rewrites and scans only the Grok Build `.cursor/mcp.json`, VS Code and Claude Desktop files; it does not read the others. The CLI reads all of them and writes none. The newer harnesses are left out of Enable Monitoring on purpose. Claude Code keeps account state in `~/.claude.json` and rewrites that file itself. OpenClaw, Hermes Agent and Grok Build TOML configs are not JSONC, so the auditor's comment-preserving editor cannot round-trip them. Traffic monitoring for these harnesses would need the proxy wired into each tool's own config. That is not built.
 
-Where each location comes from: Claude Code's [MCP scopes](https://code.claude.com/docs/en/mcp), [`.claude` directory and `CLAUDE_CONFIG_DIR`](https://code.claude.com/docs/en/claude-directory), [managed MCP](https://code.claude.com/docs/en/managed-mcp) and [managed settings](https://code.claude.com/docs/en/managed-settings) docs. For Windsurf, its [MCP page](https://web.archive.org/web/20260529144606/https://docs.windsurf.com/windsurf/cascade/mcp) (docs.windsurf.com now redirects to Devin, so this is the May 2026 Wayback Machine copy) and Devin's [configuration import](https://docs.devin.ai/cli/reference/configuration/read-config-from) page for the channels. Devin's own [MCP configuration](https://docs.devin.ai/cli/extensibility/mcp/configuration) page. OpenClaw's [configuration](https://docs.openclaw.ai/gateway/configuration), [MCP config](https://docs.openclaw.ai/gateway/config-extensions) and [environment variables](https://docs.openclaw.ai/help/environment) docs. Hermes Agent's [MCP guide](https://hermes-agent.nousresearch.com/docs/user-guide/features/mcp), [MCP config reference](https://hermes-agent.nousresearch.com/docs/reference/mcp-config-reference) and `get_hermes_home()` in [`hermes_constants.py`](https://github.com/NousResearch/hermes-agent/blob/main/hermes_constants.py).
+Where each location comes from: Grok Build's [MCP servers](https://docs.grok.com/build/features/mcp-servers) and [settings](https://x.ai/docs/build/settings) docs (native `config.toml` files, and the `.cursor/mcp.json` compatibility files). Claude Code's [MCP scopes](https://code.claude.com/docs/en/mcp), [`.claude` directory and `CLAUDE_CONFIG_DIR`](https://code.claude.com/docs/en/claude-directory), [managed MCP](https://code.claude.com/docs/en/managed-mcp) and [managed settings](https://code.claude.com/docs/en/managed-settings) docs. For Windsurf, its [MCP page](https://web.archive.org/web/20260529144606/https://docs.windsurf.com/windsurf/cascade/mcp) (docs.windsurf.com now redirects to Devin, so this is the May 2026 Wayback Machine copy) and Devin's [configuration import](https://docs.devin.ai/cli/reference/configuration/read-config-from) page for the channels. Devin's own [MCP configuration](https://docs.devin.ai/cli/extensibility/mcp/configuration) page. OpenClaw's [configuration](https://docs.openclaw.ai/gateway/configuration), [MCP config](https://docs.openclaw.ai/gateway/config-extensions) and [environment variables](https://docs.openclaw.ai/help/environment) docs. Hermes Agent's [MCP guide](https://hermes-agent.nousresearch.com/docs/user-guide/features/mcp), [MCP config reference](https://hermes-agent.nousresearch.com/docs/reference/mcp-config-reference) and `get_hermes_home()` in [`hermes_constants.py`](https://github.com/NousResearch/hermes-agent/blob/main/hermes_constants.py).
 
 ## What you get
 
-- **Traffic inspector** — each call with time, server, method, latency and status, with expandable request and response. Filter by server, errors or slow calls.
-- **Server health** — per-server call count, success rate, average and 95th-percentile latency.
-- **Status bar** — shows the number of calls seen, and turns to a warning when a server's success rate drops below 50% after a few calls.
+- **Traffic inspector**: each call with time, server, method, latency and status, with expandable request and response. Filter by server, errors or slow calls.
+- **Server health**: per-server call count, success rate, average and 95th-percentile latency.
+- **Status bar**: shows the number of calls seen, and turns to a warning when a server's success rate drops below 50% after a few calls.
 - **Static analysis** *(on by default)*: a pattern scan of a local server's source. It looks for code that runs other programs, deletes files, makes network calls, runs code built at runtime, uses SQL, reads environment variables, or has secrets written into it. It also flags common ways to hide those: a module name that is not a plain string (`require("child" + "_process")`, a variable, escapes), a method name built from strings (`cp["ex" + "ec"]`), and decoding (base64, hex, character codes). Each of those is medium alone, and high when two occur within ten lines of each other or when a module loaded by a computed name sits next to an `exec` or `spawn` call. The scan runs in a worker thread with a time limit, so a huge or hostile file cannot freeze the editor. Comments are skipped, and each language (JavaScript/TypeScript, Python, Go, Rust) has its own patterns. A URL in a string is noted as information and does not raise the risk level. The scanned file is the script the server's command runs: for `node server.js --port 3000` that is `server.js`. Option values are skipped, and relative paths are resolved against the entry's `cwd` or the workspace. Servers run from a package (`npx`, `uvx`, `python -m`), inline code, a container or a compiled program are shown as **not scanned**, with the reason, rather than as low risk.
-- **Egress monitor** *(on by default)* — polls the operating system's connection table and warns when the server process the auditor launched holds a connection to a non-private address. See [Limits](#limits).
+- **Egress monitor** *(on by default)*: polls the operating system's connection table and warns when the server process the auditor launched holds a connection to a non-private address. See [Limits](#limits).
 
 ## Integrity checks
 
@@ -413,7 +414,8 @@ The live traffic inspector keeps the most recent 500 calls (including bodies) in
   - Windsurf's own docs now redirect to Devin, so the Windsurf paths come from an archived copy and Devin's import docs. Windsurf's team MCP registry and allowlist are not read.
   - OpenClaw: a server list moved to another file with `$include` is reported as not read, not followed. `OPENCLAW_PROFILE` (which moves state to `~/.openclaw-<profile>`) is not followed, and mcporter's separate `config/mcporter.json` registry is not read.
   - Hermes Agent: only the default home (or `HERMES_HOME`) is read, not other profiles under `profiles/`. The YAML reader handles block mappings and lists, one-line quoted and flow values, and comments. If `mcp_servers` uses anchors, aliases, merge keys, tags, block scalars (`|`, `>`) or values that run over several lines, the file is reported as not read rather than guessed at. Other sections can use any YAML.
-  - Variables are not expanded: `${env:VAR}` (Windsurf), `${VAR}` (Claude Code, Hermes) and similar in a command or path. A server whose command is a variable shows as not scanned. Servers marked disabled (`enabled: false`, `disabled: true`) are still listed and scanned.
+  - Grok Build: only the scanned workspace's own `.grok/config.toml` is read. Grok Build also reads `.grok/config.toml` in parent folders up to the git root, and fleet `managed_config.toml` files, which the scan does not look at. The TOML reader checks the file the way TOML 1.0 does (for example, a key or table defined twice is an error), and a file that is not valid TOML, or that nests values more than 100 levels deep, is reported as not read. A server list written as an array of tables (`[[mcp_servers]]`) is not a form Grok Build documents and is not read.
+  - Variables are not expanded: `${env:VAR}` (Windsurf), `${VAR}` (Claude Code, Hermes, Grok Build) and similar in a command or path. A server whose command is a variable shows as not scanned. Servers marked disabled (`enabled: false`, `disabled: true`) are still listed and scanned.
 - **Command-line scan.** Static analysis only, with the same limits as above. A repeated key in a config keeps its last value, as `JSON.parse`, VS Code, Claude Code and PyYAML do; a tool that kept the first one instead would start a server the scan does not show. Config files over 64 MiB are skipped and named. A file swapped for a different kind of file between the size check and the read (a race only another local user or process could set up) is not defended against.
 - **SARIF and the GitHub Action.** GitHub accepts at most 25,000 results per run (it keeps the top 5,000 by severity) and 10 MB per gzip-compressed upload; this tool does not trim a log, so a scan with more findings than that is rejected or truncated by GitHub, not by us. A finding in a file outside the scan folder cannot be placed on a file in code scanning (see [SARIF output](#sarif-output-and-the-github-action)). Look-alike letters (a Cyrillic `а` in a Latin word) are flagged for server names in the text and JSON reports, but are not marked inside the other text of a SARIF message.
 - Static analysis is pattern matching, not a parser or a data-flow analysis. It points at lines worth reading; a clean result does not mean a server is safe, and a finding does not mean it is malicious. It scans only the script file the command names (or a folder, if the command names one), not the packages it imports. Files over 2 MB, `node_modules`, `dist`, `build`, virtualenvs and `target` folders are skipped. Files it cannot read are counted in the summary.
@@ -469,3 +471,12 @@ xvfb-run -a npm run test:e2e                # end to end on Linux; plain `npm ru
 Issues and pull requests are welcome at <https://github.com/ShatteredSovereign/sovereign-mcp-auditor>. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 MIT © 2026 Infinite Systems LLC. See [LICENSE](LICENSE).
+
+## More from Tyler
+
+- [GitHub profile](https://github.com/ShatteredSovereign)
+- [sovereign-llm-stream-parsers](https://github.com/ShatteredSovereign/sovereign-llm-stream-parsers)
+- [sovereign-ooxml-text-extract](https://github.com/ShatteredSovereign/sovereign-ooxml-text-extract)
+- [sovereign-repo-guardrails](https://github.com/ShatteredSovereign/sovereign-repo-guardrails)
+- [sovereign-pdf-extract](https://github.com/ShatteredSovereign/sovereign-pdf-extract)
+- [sovereign-accounting](https://github.com/ShatteredSovereign/sovereign-accounting)

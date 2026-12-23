@@ -15,6 +15,8 @@
  *   Wayback Machine, May 2026) and https://docs.devin.ai/cli/reference/configuration/read-config-from (channels)
  * - Devin (Windsurf's successor): https://docs.devin.ai/cli/extensibility/mcp/configuration
  * - OpenClaw: https://docs.openclaw.ai/gateway/configuration and https://docs.openclaw.ai/help/environment
+ * - Grok Build: https://docs.grok.com/build/features/mcp-servers and https://x.ai/docs/build/settings
+ *   (user config.toml in GROK_HOME, default ~/.grok/config.toml; project .grok/config.toml)
  * - Hermes Agent: https://hermes-agent.nousresearch.com/docs/user-guide/features/mcp and
  *   `get_hermes_home()` in https://github.com/NousResearch/hermes-agent/blob/main/hermes_constants.py
  */
@@ -113,4 +115,14 @@ export function hermesConfigPath(inputs: MachineInputs): string {
   if (home) return p.join(expandHome(home, inputs), "config.yaml");
   if (inputs.platform === "win32") return p.join(envValue(inputs, "LOCALAPPDATA") ?? p.join(inputs.home, "AppData", "Local"), "hermes", "config.yaml");
   return p.join(inputs.home, ".hermes", "config.yaml");
+}
+
+/**
+ * Grok Build's user-level config.toml: GROK_HOME/config.toml, else ~/.grok/config.toml
+ * (the same path under the user profile on Windows).
+ */
+export function grokUserConfigPath(inputs: MachineInputs): string {
+  const p = pathFor(inputs.platform);
+  const home = envValue(inputs, "GROK_HOME");
+  return home ? p.join(expandHome(home, inputs), "config.toml") : p.join(inputs.home, ".grok", "config.toml");
 }

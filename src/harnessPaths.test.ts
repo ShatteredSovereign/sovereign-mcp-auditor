@@ -3,6 +3,7 @@ import {
   claudeCodeManagedDir,
   claudeCodeUserConfigPath,
   devinUserConfigPath,
+  grokUserConfigPath,
   hermesConfigPath,
   openClawConfigPath,
   windsurfConfigPaths,
@@ -74,5 +75,19 @@ describe("Hermes Agent path", () => {
   it("follows HERMES_HOME, expanding a leading ~", () => {
     expect(hermesConfigPath({ ...linux, env: { HERMES_HOME: "/opt/hermes" } })).toBe("/opt/hermes/config.yaml");
     expect(hermesConfigPath({ ...linux, env: { HERMES_HOME: "~/.hermes/profiles/work" } })).toBe("/home/u/.hermes/profiles/work/config.yaml");
+  });
+});
+
+describe("Grok Build path", () => {
+  it("defaults to ~/.grok/config.toml on every OS", () => {
+    expect(grokUserConfigPath(linux)).toBe("/home/u/.grok/config.toml");
+    expect(grokUserConfigPath(mac)).toBe("/Users/u/.grok/config.toml");
+    expect(grokUserConfigPath(win)).toBe("C:\\Users\\u\\.grok\\config.toml");
+  });
+
+  it("follows GROK_HOME, expanding a leading ~, and ignores a blank value", () => {
+    expect(grokUserConfigPath({ ...linux, env: { GROK_HOME: "/opt/grok" } })).toBe("/opt/grok/config.toml");
+    expect(grokUserConfigPath({ ...linux, env: { GROK_HOME: "~/alt-grok" } })).toBe("/home/u/alt-grok/config.toml");
+    expect(grokUserConfigPath({ ...linux, env: { GROK_HOME: "  " } })).toBe("/home/u/.grok/config.toml");
   });
 });

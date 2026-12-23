@@ -2,7 +2,8 @@
  * @file configFormats.ts
  * @description Turn the text of a config file into a plain value, whatever
  * its format: JSONC (VS Code, Cursor, Claude, Windsurf, Devin), JSON5
- * (OpenClaw) or the YAML subset in yamlSubset.ts (Hermes Agent).
+ * (OpenClaw), the YAML subset in yamlSubset.ts (Hermes Agent) or the TOML
+ * subset in tomlSubset.ts (Grok Build).
  *
  * Callers get a result, never an exception: a syntax error becomes a reason
  * string ready for a "skipped this file" message. Parts of a YAML file that
@@ -12,9 +13,10 @@
 
 import { JsoncError, parseJsonc } from "./jsonc";
 import { Json5Error, parseJson5 } from "./json5";
+import { parseTomlSubset, TomlSubsetError } from "./tomlSubset";
 import { parseYamlSubset, UnreadableSection, YamlSubsetError } from "./yamlSubset";
 
-export type ConfigFormat = "jsonc" | "json5" | "yaml";
+export type ConfigFormat = "jsonc" | "json5" | "yaml" | "toml";
 
 export type ParsedConfig = { readonly ok: true; readonly value: unknown } | { readonly ok: false; readonly reason: string };
 
@@ -38,6 +40,7 @@ const PARSERS: Record<ConfigFormat, { readonly parse: (text: string) => unknown;
   jsonc: { parse: parseJsoncFast, name: "JSON" },
   json5: { parse: parseJson5, name: "JSON5" },
   yaml: { parse: parseYamlSubset, name: "YAML" },
+  toml: { parse: parseTomlSubset, name: "TOML" },
 };
 
 /** Parse `text` as `format`. */
@@ -46,7 +49,7 @@ export function parseConfigText(text: string, format: ConfigFormat): ParsedConfi
   try {
     return { ok: true, value: parser.parse(text) };
   } catch (err) {
-    if (err instanceof JsoncError || err instanceof Json5Error || err instanceof YamlSubsetError) {
+    if (err instanceof JsoncError || err instanceof Json5Error || err instanceof YamlSubsetError || err instanceof TomlSubsetError) {
       return { ok: false, reason: `not valid ${parser.name}: ${err.message}` };
     }
     // Anything else (a RangeError from a pathological input, say) still only skips this file.
