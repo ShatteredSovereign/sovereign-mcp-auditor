@@ -1,5 +1,5 @@
 name: Sovereign MCP Auditor
-description: "Read-only static scan of the MCP server configs in a repository: writes a SARIF 2.1.0 file, uploads it to GitHub code scanning and fails the job on findings."
+description: "Read-only static scan of MCP server configs in a repo with SARIF 2.1.0 output and severity gating."
 author: Tyler Tolbert
 branding:
   icon: shield
