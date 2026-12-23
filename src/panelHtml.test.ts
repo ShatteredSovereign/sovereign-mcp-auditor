@@ -23,7 +23,7 @@ describe("panel page", () => {
     expect(csp).toBe("default-src 'none'; style-src vscode-resource:; script-src 'nonce-n0nce';");
     expect(csp).not.toMatch(/unsafe-(?:inline|eval)/);
     expect(html).not.toMatch(/\sstyle=|\son[a-z]+=/i);
-    expect(html.match(/<script\b[^>]*>/g)).toEqual(['<script nonce="n0nce" src="res/panel.js">']);
+    expect(html.match(/<script\b[^>]*>/gi)).toEqual(['<script nonce="n0nce" src="res/panel.js">']);
   });
 
   it("keeps markup the script builds free of inline styles, which the policy would block", () => {

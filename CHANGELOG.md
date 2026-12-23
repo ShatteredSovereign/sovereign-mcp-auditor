@@ -23,6 +23,12 @@
 - CONTRIBUTING documents the CI policy: Ubuntu and Windows are required, macOS is non-blocking.
 - Unit tests for the extension's config reader and read-only document tabs.
 
+### Fixed
+
+- Feedback redaction: the home directory's trailing `/` and `\` characters are now trimmed by a linear scan instead of a `/[\\/]+$/` replace, which CodeQL flagged as polynomial (`js/polynomial-redos`). Results are unchanged.
+- Traffic Inspector panel: the Server Health rows are built with DOM nodes and `textContent` instead of an `innerHTML` markup string, which clears the CodeQL `js/xss` alert. The rendered rows are unchanged.
+- Tests: the panel script-tag check matches `<SCRIPT` in any letter case (`js/bad-tag-filter`).
+
 ## 0.3.0 (2026-12-22)
 
 ### Added
