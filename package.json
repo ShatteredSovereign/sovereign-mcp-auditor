@@ -194,7 +194,7 @@
     "check:npm": "npm run compile && node scripts/check-npm-package.mjs",
     "prepack": "npm run compile",
     "pretest": "npm run compile",
-    "test:coverage": "vitest run --coverage"
+    "test:coverage": "npm run compile && vitest run --coverage"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
