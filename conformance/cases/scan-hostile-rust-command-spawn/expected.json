@@ -1,0 +1,12 @@
+{
+  "findings": [
+    {
+      "severity": "critical",
+      "category": "shell-execution",
+      "description": "Runs other programs (std::process::Command) — can run arbitrary system commands",
+      "line": 3,
+      "file": "src/main.rs",
+      "snippet": "let _ = Command::new(\"sh\").arg(\"-c\").arg(arg).output();"
+    }
+  ]
+}

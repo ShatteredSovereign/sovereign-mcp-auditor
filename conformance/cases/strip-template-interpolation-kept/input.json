@@ -1,0 +1,16 @@
+{
+  "operation": "scan_text",
+  "language": "js",
+  "file": "src/template.ts",
+  "lineParts": [
+    [
+      "export function render(cmd: string): string {"
+    ],
+    [
+      "  return `result: ${eval(cmd)}`;"
+    ],
+    [
+      "}"
+    ]
+  ]
+}

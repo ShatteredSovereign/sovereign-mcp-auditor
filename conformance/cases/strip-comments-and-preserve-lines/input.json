@@ -1,0 +1,16 @@
+{
+  "operation": "scan_text",
+  "language": "js",
+  "file": "src/docs.ts",
+  "lineParts": [
+    [
+      "// import { exec } from 'node:child_process';"
+    ],
+    [
+      "/* eval(userInput); */"
+    ],
+    [
+      "export const safe = 42;"
+    ]
+  ]
+}

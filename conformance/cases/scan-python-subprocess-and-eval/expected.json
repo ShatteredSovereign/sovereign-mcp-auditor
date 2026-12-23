@@ -1,0 +1,20 @@
+{
+  "findings": [
+    {
+      "severity": "critical",
+      "category": "shell-execution",
+      "description": "Runs other programs (subprocess / os.system) — can run arbitrary system commands",
+      "line": 3,
+      "file": "server.py",
+      "snippet": "subprocess.run(cmd, shell=True)"
+    },
+    {
+      "severity": "critical",
+      "category": "dynamic-code",
+      "description": "Runs code built at runtime (eval, exec, compile, __import__)",
+      "line": 4,
+      "file": "server.py",
+      "snippet": "return eval(cmd)"
+    }
+  ]
+}

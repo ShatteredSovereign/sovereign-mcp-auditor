@@ -1,0 +1,20 @@
+{
+  "findings": [
+    {
+      "severity": "critical",
+      "category": "shell-execution",
+      "description": "Runs other programs (child_process) — can run arbitrary system commands",
+      "line": 3,
+      "file": "src/runner.ts",
+      "snippet": "return exec(cmd);"
+    },
+    {
+      "severity": "high",
+      "category": "shell-execution",
+      "description": "Loads Node.js child_process — can run system commands",
+      "line": 1,
+      "file": "src/runner.ts",
+      "snippet": "import { exec } from 'node:child_process';"
+    }
+  ]
+}

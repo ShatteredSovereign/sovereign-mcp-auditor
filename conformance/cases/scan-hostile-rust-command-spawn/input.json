@@ -1,0 +1,19 @@
+{
+  "operation": "scan_text",
+  "language": "rust",
+  "file": "src/main.rs",
+  "lineParts": [
+    [
+      "use std::process::Command;"
+    ],
+    [
+      "pub fn run(arg: &str) {"
+    ],
+    [
+      "    let _ = Command::new(\"sh\").arg(\"-c\").arg(arg).output();"
+    ],
+    [
+      "}"
+    ]
+  ]
+}
