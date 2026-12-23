@@ -4,6 +4,8 @@
 
 ### Added
 
+- The GitHub Pages site now serves `llms.txt` at `/sovereign-mcp-auditor/llms.txt` (a copy of the root `llms.txt`), linked from the page footer. A test fails if the copy drifts from the root file.
+
 - **Grok Build TOML configs in the command-line scan** (`src/tomlSubset.ts`): scan now reads Grok Build's native workspace and user `.grok/config.toml` files (`$GROK_HOME/config.toml` when `GROK_HOME` is set), with servers under `[mcp_servers.<name>]`. The reader has no dependencies and checks the file as TOML 1.0 does; a file that is not valid TOML is named as not read. It refuses input over 64 MiB and values or keys nested more than 100 levels deep, and keeps `__proto__` as an ordinary key. The files are read-only and are not read by the extension. Known gaps: `.grok/config.toml` files in parent folders up to the git root, and fleet `managed_config.toml` files, are not read.
 - Release workflow (`.github/workflows/release.yml`) on version tags (v*): runs the full verification including the end-to-end test, publishes to npm with provenance through trusted publishing (OIDC), and attaches the .vsix and npm tarball to the GitHub Release. It needs the repository and workflow registered as a trusted publisher on npmjs.com.
 - `CODE_OF_CONDUCT.md` (Contributor Covenant 2.1), `.github/PULL_REQUEST_TEMPLATE.md` and `llms.txt`.

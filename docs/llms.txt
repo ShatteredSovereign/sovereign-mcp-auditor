@@ -1,0 +1,65 @@
+# Sovereign MCP Auditor
+
+> MCP security audit for VS Code and Grok Build: a traffic inspector for Model Context Protocol (MCP) servers in VS Code, Grok Build and Claude Desktop, plus a read-only command-line scan that finds the MCP configs of Grok Build, VS Code, Claude Desktop, Claude Code, Windsurf, Devin, OpenClaw and Hermes Agent and statically scans local server source. MIT licensed, no runtime dependencies, no telemetry.
+
+## What it does
+
+- Extension: logs proxied MCP calls with latency and errors, checks tool definitions for changes and hidden characters, scans local server source, watches outbound connections, and keeps a local JSONL audit log.
+- CLI: `npx sovereign-mcp-auditor scan [--workspace <dir>] [--format text|json|sarif] [--fail-on <level>] [--no-global]`. Read-only. Exit codes: 0 clean, 1 finding at or above --fail-on, 2 usage error, 3 some config files unreadable.
+- Other CLI commands: `audit-log`, `feedback`, `check-update` (manual only).
+- GitHub Action: `action.yml`, runs the scan and can upload SARIF.
+
+## When to use
+
+- You want to see what an AI tool sends to and receives from its MCP servers: each call, its latency and its errors.
+- You want to know which MCP servers are configured on a machine or in a repository, and what risky capabilities their local source contains (running commands, file access, network calls, hardcoded credentials), without starting any server.
+- You want a CI check over MCP configs with text, JSON or SARIF 2.1.0 output.
+
+## When not to use
+
+- You need to inspect what a server tells the model at run time (tool descriptions fetched from a live remote server, prompts, resources): the command-line scan reads source on disk only. Servers run through npx or uvx and remote servers are listed as not scanned.
+- You need a parser or data-flow analysis: the static scan is pattern matching with known evasions (see README "Limits").
+- Traffic monitoring in the extension covers the Grok Build `.cursor/mcp.json` compatibility files, VS Code and Claude Desktop only.
+- This is a CLI and editor extension, not an MCP server.
+
+## Install and minimal example
+
+```sh
+npx sovereign-mcp-auditor scan
+```
+
+Run it in a project folder. It prints one entry per server it finds and exits 1 on a high or critical finding. Add `--format json` or `--format sarif` for machine-readable output. The extension is installed from the VS Code Marketplace or Open VSX as `TylerTolbert.sovereign-mcp-auditor` (see the README).
+
+## Config files read
+
+- Grok Build: `<workspace>/.grok/config.toml`, `~/.grok/config.toml` (TOML, CLI only); `<workspace>/.cursor/mcp.json`, `~/.cursor/mcp.json` (JSONC).
+- VS Code: `.vscode/mcp.json`, `.vscode/settings.json`, the editor's user `mcp.json` and `settings.json`.
+- Claude Desktop, Claude Code, Windsurf, Devin, OpenClaw (JSON5), Hermes Agent (YAML subset). Full table: README "Supported harnesses".
+
+## CLI flags and exit codes
+
+- `scan` flags: `--workspace <dir>`, `--format text|json|sarif`, `--json`, `--fail-on critical|high|medium|none` (default `high`), `--sarif-root <dir>`, `--no-global`.
+- Exit codes: 0 nothing at or above `--fail-on`, 1 a finding at or above it, 2 usage error, 3 some config files could not be read.
+
+## Limits
+
+- Static analysis is pattern matching, not a parser or data-flow analysis.
+- Servers run through npx/uvx, remote servers, inline code and compiled programs are listed as not scanned.
+- The extension monitors only the Grok Build compatibility files, VS Code and Claude Desktop configs.
+
+## Docs
+
+- [README](README.md)
+- [Audit report: 30 popular public MCP servers scanned](https://github.com/ShatteredSovereign/sovereign-mcp-auditor/blob/main/docs/audits/2026-12-21-30-server-scan/report.md)
+- [CHANGELOG](CHANGELOG.md)
+- [CONTRIBUTING](CONTRIBUTING.md)
+- [SECURITY](SECURITY.md)
+- Source: https://github.com/ShatteredSovereign/sovereign-mcp-auditor
+
+## Sibling packages
+
+- [sovereign-llm-stream-parsers](https://github.com/ShatteredSovereign/sovereign-llm-stream-parsers): SSE stream parsers for OpenAI-compatible and Anthropic APIs, with tool-call accumulation and a partial-JSON reader.
+- [sovereign-ooxml-text-extract](https://github.com/ShatteredSovereign/sovereign-ooxml-text-extract): plain text from .docx, .xlsx and .pptx files, with no runtime dependencies and limits on hostile archives.
+- [sovereign-repo-guardrails](https://github.com/ShatteredSovereign/sovereign-repo-guardrails): secret scan, unused exports, dependency audit and code-smell ratchets for a repository.
+- [sovereign-pdf-extract](https://github.com/ShatteredSovereign/sovereign-pdf-extract): local-first PDF text extraction with optional offline OCR and deterministic review flags.
+- [sovereign-accounting](https://github.com/ShatteredSovereign/sovereign-accounting): local-first double-entry bookkeeping CLI where agents propose, code checks, and only people sign.
