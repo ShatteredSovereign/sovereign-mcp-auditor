@@ -85,6 +85,10 @@
         "title": "Sovereign MCP Auditor: Star on GitHub"
       },
       {
+        "command": "sovereign-mcp-auditor.rateOnMarketplace",
+        "title": "Sovereign MCP Auditor: Rate on Marketplace"
+      },
+      {
         "command": "sovereign-mcp-auditor.openAuditLog",
         "title": "Sovereign MCP Auditor: Open Audit Log"
       },

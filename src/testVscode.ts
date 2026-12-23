@@ -15,6 +15,9 @@ export const fake = {
   /** URLs passed to env.openExternal. */
   opened: [] as string[],
   openResult: true,
+  /** What the fake editor reports about itself (vscode.env). */
+  uriScheme: "vscode" as unknown,
+  appName: "Visual Studio Code" as unknown,
   reset(): void {
     this.messages = [];
     this.answers = [];
@@ -22,6 +25,8 @@ export const fake = {
     this.executed = [];
     this.opened = [];
     this.openResult = true;
+    this.uriScheme = "vscode";
+    this.appName = "Visual Studio Code";
   },
 };
 
@@ -37,6 +42,12 @@ export const commands = {
 };
 
 export const env = {
+  get uriScheme(): unknown {
+    return fake.uriScheme;
+  },
+  get appName(): unknown {
+    return fake.appName;
+  },
   async openExternal(uri: { toString(): string }): Promise<boolean> {
     fake.opened.push(uri.toString());
     return fake.openResult;

@@ -1,12 +1,13 @@
 /**
  * @file starPrompt.ts
- * @description One-time milestone prompt asking whether the user wants to star
- * the repository or send feedback, plus the "Star on GitHub" command.
+ * @description One-time milestone prompt asking whether the user wants to rate
+ * the extension, star the repository or send feedback, plus the
+ * "Star on GitHub" and "Rate on Marketplace" commands.
  *
  * An "audit" here is one monitoring session that started with at least one MCP
  * server (MonitorController calls {@link StarPrompt.recordAudit} for each).
- * After the third, a non-blocking notification offers "Star on GitHub",
- * "Send Feedback" and "Don't ask again".
+ * After the third, a non-blocking notification offers "Rate Extension",
+ * "Star on GitHub", "Send Feedback" and "Don't ask again".
  *
  * Contract:
  * - The notification is shown at most once per installation. The "shown" flag
@@ -16,7 +17,8 @@
  *   cannot both read the old count or both show the notification.
  * - Nothing here touches the network. "Star on GitHub" only opens the
  *   repository page in the user's browser; GitHub asks them to sign in and
- *   star it there.
+ *   star it there. "Rate Extension" only opens the review page of the
+ *   Marketplace or Open VSX (see marketplaceReview.ts); rating happens there.
  * - Storage failures never throw into monitoring: the prompt is skipped.
  */
 
@@ -32,12 +34,13 @@ export const PROMPT_SHOWN_KEY = "sovereign-mcp-auditor.starPrompt.shown";
 
 export { REPOSITORY_URL };
 
+export const RATE_ACTION = "Rate Extension";
 export const STAR_ACTION = "Star on GitHub";
 export const FEEDBACK_ACTION = "Send Feedback";
 export const NEVER_ACTION = "Don't ask again";
 
 export const PROMPT_MESSAGE =
-  "Thanks for using Sovereign MCP Auditor. If it is useful, would you star it on GitHub or send feedback? This is the only time this message appears.";
+  "Thanks for using Sovereign MCP Auditor. If it is useful, would you rate it, star it on GitHub or send feedback? This is the only time this message appears.";
 
 /** The part of `vscode.Memento` used here. */
 export interface PromptStorage {
@@ -50,6 +53,8 @@ export interface StarPromptUi {
   /** Show a non-blocking notification; resolves with the chosen label, or undefined when dismissed. */
   showInformationMessage(message: string, ...actions: string[]): Thenable<string | undefined>;
   openExternal(url: string): Thenable<boolean>;
+  /** The review page for this editor (Marketplace or Open VSX). */
+  reviewUrl(): string;
   /** Run the existing "Report a Bug or Request a Feature" flow. */
   sendFeedback(): Thenable<unknown>;
   /** Report a failure that should not interrupt the user. */
@@ -83,10 +88,21 @@ export class StarPrompt {
   }
 
   /** Open the repository page in the browser (the "Star on GitHub" command and button). */
-  async openRepository(): Promise<void> {
+  openRepository(): Promise<void> {
+    return this.openPage(() => REPOSITORY_URL);
+  }
+
+  /** Open this editor's review page in the browser (the "Rate on Marketplace" command and button). */
+  openReview(): Promise<void> {
+    return this.openPage(() => this.ui.reviewUrl());
+  }
+
+  /** Open a page in the browser; a missing browser or a failing URL lookup is logged, never thrown. */
+  private async openPage(url: () => string): Promise<void> {
     try {
-      if (!(await this.ui.openExternal(REPOSITORY_URL))) {
-        this.ui.logFailure(new Error(`could not open ${REPOSITORY_URL}`));
+      const target = url();
+      if (!(await this.ui.openExternal(target))) {
+        this.ui.logFailure(new Error(`could not open ${target}`));
       }
     } catch (error) {
       this.ui.logFailure(error);
@@ -111,13 +127,14 @@ export class StarPrompt {
   private async ask(): Promise<void> {
     let choice: string | undefined;
     try {
-      choice = await this.ui.showInformationMessage(PROMPT_MESSAGE, STAR_ACTION, FEEDBACK_ACTION, NEVER_ACTION);
+      choice = await this.ui.showInformationMessage(PROMPT_MESSAGE, RATE_ACTION, STAR_ACTION, FEEDBACK_ACTION, NEVER_ACTION);
     } catch (error) {
       this.ui.logFailure(error);
       return;
     }
     try {
-      if (choice === STAR_ACTION) await this.openRepository();
+      if (choice === RATE_ACTION) await this.openReview();
+      else if (choice === STAR_ACTION) await this.openRepository();
       else if (choice === FEEDBACK_ACTION) await this.ui.sendFeedback();
       // NEVER_ACTION, the close button and unknown labels: already marked shown, nothing else to do.
     } catch (error) {
