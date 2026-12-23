@@ -41,8 +41,11 @@ async function gather(ui: ReportIssueUi, kind: FeedbackKind): Promise<FeedbackIn
   const description = (await ui.ask(kind === "bug" ? "What happened?" : "What problem are you trying to solve?"))?.trim();
   if (description === undefined || description === "") return undefined;
   if (kind === "bug") {
-    const steps = (await ui.ask("How can it be reproduced? (optional)"))?.trim();
-    return { kind, title, description, ...(steps === undefined || steps === "" ? {} : { steps }) };
+    const expected = (await ui.ask("What did you expect instead?"))?.trim();
+    if (expected === undefined || expected === "") return undefined;
+    const steps = (await ui.ask("Steps or a minimal example to reproduce"))?.trim();
+    if (steps === undefined || steps === "") return undefined;
+    return { kind, title, description, expected, steps };
   }
   const proposal = (await ui.ask("What would you like to see? (optional)"))?.trim();
   return { kind, title, description, ...(proposal === undefined || proposal === "" ? {} : { proposal }) };

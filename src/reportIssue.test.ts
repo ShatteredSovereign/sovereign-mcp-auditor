@@ -55,7 +55,7 @@ function fakeUi(options: { kind?: FeedbackKind; answers?: (string | undefined)[]
 
 describe("reportIssue", () => {
   it("drafts a bug, shows it, and opens the pre-filled issue only when the user chooses to", async () => {
-    const h = fakeUi({ kind: "bug", answers: ["Panel is blank", "It stays empty at /home/someone/x", "open it"], choice: OPEN_ACTION });
+    const h = fakeUi({ kind: "bug", answers: ["Panel is blank", "It stays empty at /home/someone/x", "Traffic table renders", "open it"], choice: OPEN_ACTION });
     expect(await reportIssue(h.ui, context)).toBe("opened");
     expect(h.drafts).toHaveLength(1);
     expect(h.drafts[0]).toContain("### What happened?\n\nIt stays empty at ~/x");
@@ -65,6 +65,7 @@ describe("reportIssue", () => {
     expect(url.pathname).toBe("/ShatteredSovereign/sovereign-mcp-auditor/issues/new");
     expect(url.searchParams.get("template")).toBe("bug_report.yml");
     expect(url.searchParams.get("title")).toBe("Panel is blank");
+    expect(url.searchParams.get("expected")).toBe("Traffic table renders");
     expect(url.searchParams.get("reproduce")).toBe("open it");
     expect(url.searchParams.get("editor")).toBe("Code 1.99.0");
     expect(h.copied).toEqual([]);
@@ -79,17 +80,14 @@ describe("reportIssue", () => {
     expect(h.asked[1]).toBe("What problem are you trying to solve?");
   });
 
-  it("leaves optional answers out when they are blank or dismissed", async () => {
-    const bug = fakeUi({ kind: "bug", answers: ["T", "D", ""], choice: OPEN_ACTION });
-    await reportIssue(bug.ui, context);
-    expect(new URL(bug.opened[0] ?? "").searchParams.has("reproduce")).toBe(false);
+  it("leaves optional feature answers out when they are blank or dismissed", async () => {
     const feature = fakeUi({ kind: "feature", answers: ["T", "D", undefined], choice: OPEN_ACTION });
     await reportIssue(feature.ui, context);
     expect(new URL(feature.opened[0] ?? "").searchParams.has("proposal")).toBe(false);
   });
 
   it("copies the text instead when asked, and says where to paste it", async () => {
-    const h = fakeUi({ kind: "bug", answers: ["T", "D", ""], choice: COPY_ACTION });
+    const h = fakeUi({ kind: "bug", answers: ["T", "D", "E", "S"], choice: COPY_ACTION });
     expect(await reportIssue(h.ui, context)).toBe("copied");
     expect(h.copied[0]).toContain("### What happened?\n\nD");
     expect(h.opened).toEqual([]);
@@ -97,7 +95,7 @@ describe("reportIssue", () => {
   });
 
   it("opens and copies nothing when the draft is dismissed", async () => {
-    const h = fakeUi({ kind: "bug", answers: ["T", "D", ""] });
+    const h = fakeUi({ kind: "bug", answers: ["T", "D", "E", "S"] });
     expect(await reportIssue(h.ui, context)).toBe("cancelled");
     expect(h.opened).toEqual([]);
     expect(h.copied).toEqual([]);
@@ -109,6 +107,9 @@ describe("reportIssue", () => {
       ["bug", [undefined]],
       ["bug", ["  "]],
       ["bug", ["T", undefined]],
+      ["bug", ["T", "D", ""]],
+      ["bug", ["T", "D", "E", ""]],
+      ["bug", ["T", "D", "E", undefined]],
       ["feature", ["T", ""]],
     ] as const) {
       const h = fakeUi({ ...(kind === undefined ? {} : { kind }), answers: [...answers], choice: OPEN_ACTION });
@@ -119,14 +120,14 @@ describe("reportIssue", () => {
   });
 
   it("says so when the browser could not be opened", async () => {
-    const h = fakeUi({ kind: "bug", answers: ["T", "D", ""], choice: OPEN_ACTION, opens: false });
+    const h = fakeUi({ kind: "bug", answers: ["T", "D", "E", "S"], choice: OPEN_ACTION, opens: false });
     expect(await reportIssue(h.ui, context)).toBe("cancelled");
     expect(h.notes[0]).toContain("Nothing was sent");
   });
 
   it("removes keys and home paths before showing or opening anything", async () => {
     const key = ["sk", "-", "FAKEFAKEFAKEFAKEFAKE1234"].join("");
-    const h = fakeUi({ kind: "bug", answers: ["T " + key, "see /home/fakeuser/.config and " + key, ""], choice: OPEN_ACTION });
+    const h = fakeUi({ kind: "bug", answers: ["T " + key, "see /home/fakeuser/.config and " + key, "expected ok", "step 1"], choice: OPEN_ACTION });
     await reportIssue(h.ui, context);
     const everything = JSON.stringify([h.drafts, h.opened]);
     expect(everything).not.toContain(key);

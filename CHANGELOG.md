@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## Unreleased
+
+### Added
+
+- **Persistent local JSONL audit trail** (`src/auditLog.ts`, `src/auditLogReader.ts`, `src/auditLogCli.ts`): records every completed proxied MCP call and notification to a local append-only JSONL file with ISO-8601 UTC timestamp, server, JSON-RPC method, extracted `tools/call` tool name, status, latency, top-level argument key names (never values), redacted error summaries, and security warning flags (`credential-in-arguments:*`, `tool-definition-changed`, `control-chars-sanitized`). Includes size-based rotation and retention, symlink/traversal refusal, fail-open error handling, VS Code commands (**Open Audit Log** and **Export Audit Trail** in JSONL, CSV, JSON, or incident timeline table), and a read-only CLI subcommand `sovereign-mcp-auditor audit-log <path> [--server] [--tool] [--method] [--status] [--since] [--until] [--warnings-only] [--limit] [--format table|json|jsonl|csv]`.
+
+### Changed
+
+- **Feedback flow polish**: the VS Code **Report a Bug or Request a Feature** bug flow now prompts for expected behavior and requires reproduction steps to match `bug_report.yml`; the CLI `feedback` command populates the required `editor` field with `CLI (standalone)` by default (overridable via `--editor`); help text, README, and issue templates now reference `sovereign-mcp-auditor feedback`.
+
 ## 0.2.0 (2026-12-22)
 
 Makes the command-line scan usable from CI and installable from npm: SARIF output, a GitHub Action, a `--fail-on` threshold and a clean npm tarball. 0.2.0 is the first release of the command-line scanner on npm.

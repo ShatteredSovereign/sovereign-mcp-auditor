@@ -264,6 +264,16 @@ describe("feedback command: gh", () => {
     expect(h.out.join("")).toContain("gh is not installed or not signed in");
   });
 
+  it("populates editor with CLI (standalone) by default and honors --editor", async () => {
+    const h1 = harness();
+    expect(await run(h1, ["--bug", "--title", "Crash", "--message", "It crashed", "--no-open"])).toBe(0);
+    expect(h1.out.join("")).toContain("editor=CLI%20(standalone)");
+
+    const h2 = harness();
+    expect(await run(h2, ["--bug", "--title", "Crash", "--message", "It crashed", "--editor", "Cursor 1.0", "--no-open"])).toBe(0);
+    expect(h2.out.join("")).toContain("editor=Cursor%201.0");
+  });
+
   it("reports gh's own failure", async () => {
     const h = harness({ ghResults: [ok, { code: 1, stdout: "", stderr: "no permission\n" }] });
     await run(h, [...args, "--yes"]);

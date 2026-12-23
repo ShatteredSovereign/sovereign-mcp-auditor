@@ -79,6 +79,14 @@
       {
         "command": "sovereign-mcp-auditor.reportIssue",
         "title": "Sovereign MCP Auditor: Report a Bug or Request a Feature"
+      },
+      {
+        "command": "sovereign-mcp-auditor.openAuditLog",
+        "title": "Sovereign MCP Auditor: Open Audit Log"
+      },
+      {
+        "command": "sovereign-mcp-auditor.exportAuditLog",
+        "title": "Sovereign MCP Auditor: Export Audit Trail"
       }
     ],
     "viewsContainers": {
@@ -141,6 +149,31 @@
           "type": "boolean",
           "default": true,
           "description": "Run static security analysis on MCP server source code before connecting. Flags over-privileged tools, shell execution, broad filesystem access, and hardcoded credentials."
+        },
+        "sovereign-mcp-auditor.auditLogEnabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Persist a local append-only JSONL audit trail of proxied MCP calls (timestamps, server, method, tool name, status, latency, and security warnings; never raw argument values or credentials)."
+        },
+        "sovereign-mcp-auditor.auditLogPath": {
+          "type": "string",
+          "default": "",
+          "scope": "application",
+          "markdownDescription": "Absolute path to a local JSONL file or folder for the persistent audit trail. Leave empty to store in VS Code's extension storage (`audit-logs/audit.jsonl`). Can only be set in user settings, so a workspace cannot redirect logs to arbitrary files."
+        },
+        "sovereign-mcp-auditor.auditLogMaxFileSizeMb": {
+          "type": "number",
+          "default": 10,
+          "minimum": 1,
+          "maximum": 500,
+          "description": "Maximum size in MiB for the active audit log file before rotating to audit.1.jsonl."
+        },
+        "sovereign-mcp-auditor.auditLogMaxFiles": {
+          "type": "number",
+          "default": 5,
+          "minimum": 1,
+          "maximum": 100,
+          "description": "Maximum number of audit log files to retain (active file plus rotated files). Oldest files are deleted on rotation."
         }
       }
     }

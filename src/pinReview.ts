@@ -25,7 +25,8 @@ export class PinReview {
   constructor(
     private readonly pins: DefinitionPins,
     private readonly docs: ReadOnlyDocs,
-    private readonly endpointOf: (server: string) => string
+    private readonly endpointOf: (server: string) => string,
+    private readonly onChangeDetected?: (server: string) => void
   ) {}
 
   /** Check a complete listing against the pin and tell the user about a change. */
@@ -39,6 +40,7 @@ export class PinReview {
     const fingerprint = listingFingerprint(endpoint, listing.tools);
     if (this.announced.get(listing.server) === fingerprint) return;
     this.announced.set(listing.server, fingerprint);
+    this.onChangeDetected?.(listing.server);
     await this.announce(listing, endpoint, result);
   }
 

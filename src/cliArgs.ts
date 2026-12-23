@@ -5,6 +5,7 @@
  *   sovereign-mcp-auditor scan [--workspace <dir>] [--format text|json|sarif] [--fail-on <level>]
  *                              [--sarif-root <dir>] [--json] [--no-global]
  *   sovereign-mcp-auditor --help | --version
+ *   sovereign-mcp-auditor audit-log ...  (handled in cli.ts; see auditLogCli.ts)
  *   sovereign-mcp-auditor feedback ...   (handled in cli.ts; see feedbackCli.ts)
  */
 
@@ -47,6 +48,10 @@ Options:
 
 Exit codes: 0 nothing at or above --fail-on, 1 a finding at or above it,
 2 usage error, 3 some config files could not be read.
+
+sovereign-mcp-auditor audit-log <file-or-dir> [options]
+  Read and filter a local JSONL audit log for incident review.
+  Run sovereign-mcp-auditor audit-log --help for the options.
 
 sovereign-mcp-auditor feedback [options]
   Report a bug or request a feature: drafts it, removes secrets and personal paths,
