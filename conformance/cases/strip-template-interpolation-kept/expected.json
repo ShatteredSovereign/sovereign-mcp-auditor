@@ -1,0 +1,12 @@
+{
+  "findings": [
+    {
+      "severity": "critical",
+      "category": "dynamic-code",
+      "description": "Runs code built at runtime (eval, new Function, vm)",
+      "line": 2,
+      "file": "src/template.ts",
+      "snippet": "return `result: ${eval(cmd)}`;"
+    }
+  ]
+}

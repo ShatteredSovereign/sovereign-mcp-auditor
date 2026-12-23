@@ -13,6 +13,7 @@ tsconfig.json
 vitest.config.*
 scripts/**
 docs/**
+conformance/**
 test/**
 .editorconfig
 .gitignore

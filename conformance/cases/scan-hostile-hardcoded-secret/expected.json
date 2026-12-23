@@ -1,0 +1,12 @@
+{
+  "findings": [
+    {
+      "severity": "high",
+      "category": "hardcoded-credential",
+      "description": "A credential-like value is written into the source",
+      "line": 1,
+      "file": "src/auth.ts",
+      "snippet": "export const API_KEY = 'sk-ant-aBcDeFgHiJkLmNoPqRsTuVwXyZ012345';"
+    }
+  ]
+}

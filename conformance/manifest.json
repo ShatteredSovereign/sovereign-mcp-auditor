@@ -1,0 +1,62 @@
+{
+  "conformanceVersion": "1.0",
+  "suite": "sovereign-mcp-auditor",
+  "cases": [
+    {
+      "id": "scan-clean-typescript",
+      "category": "happy",
+      "description": "Benign TypeScript MCP tool handler produces zero findings",
+      "input": "cases/scan-clean-typescript/input.json",
+      "expected": "cases/scan-clean-typescript/expected.json"
+    },
+    {
+      "id": "scan-shell-exec-typescript",
+      "category": "happy",
+      "description": "TypeScript child_process exec call triggers shell execution finding",
+      "input": "cases/scan-shell-exec-typescript/input.json",
+      "expected": "cases/scan-shell-exec-typescript/expected.json"
+    },
+    {
+      "id": "scan-python-subprocess-and-eval",
+      "category": "happy",
+      "description": "Python subprocess with shell=True and eval() trigger static findings",
+      "input": "cases/scan-python-subprocess-and-eval/input.json",
+      "expected": "cases/scan-python-subprocess-and-eval/expected.json"
+    },
+    {
+      "id": "strip-comments-and-preserve-lines",
+      "category": "edge",
+      "description": "Commented-out dangerous calls produce zero findings while preserving line numbers",
+      "input": "cases/strip-comments-and-preserve-lines/input.json",
+      "expected": "cases/strip-comments-and-preserve-lines/expected.json"
+    },
+    {
+      "id": "strip-template-interpolation-kept",
+      "category": "edge",
+      "description": "Executable eval() inside a JS template literal interpolation is preserved and detected",
+      "input": "cases/strip-template-interpolation-kept/input.json",
+      "expected": "cases/strip-template-interpolation-kept/expected.json"
+    },
+    {
+      "id": "scan-hostile-combination-exfil",
+      "category": "hostile",
+      "description": "Reading process.env alongside outbound fetch triggers exfiltration combination rule",
+      "input": "cases/scan-hostile-combination-exfil/input.json",
+      "expected": "cases/scan-hostile-combination-exfil/expected.json"
+    },
+    {
+      "id": "scan-hostile-hardcoded-secret",
+      "category": "hostile",
+      "description": "Hardcoded synthetic API key (split across lineParts in fixture) triggers secret finding",
+      "input": "cases/scan-hostile-hardcoded-secret/input.json",
+      "expected": "cases/scan-hostile-hardcoded-secret/expected.json"
+    },
+    {
+      "id": "scan-hostile-rust-command-spawn",
+      "category": "hostile",
+      "description": "Rust std::process::Command::new triggers shell execution finding",
+      "input": "cases/scan-hostile-rust-command-spawn/input.json",
+      "expected": "cases/scan-hostile-rust-command-spawn/expected.json"
+    }
+  ]
+}

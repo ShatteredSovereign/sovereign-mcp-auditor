@@ -1,0 +1,19 @@
+{
+  "operation": "scan_text",
+  "language": "python",
+  "file": "server.py",
+  "lineParts": [
+    [
+      "import subprocess"
+    ],
+    [
+      "def handle(cmd):"
+    ],
+    [
+      "    subprocess.run(cmd, shell=True)"
+    ],
+    [
+      "    return eval(cmd)"
+    ]
+  ]
+}

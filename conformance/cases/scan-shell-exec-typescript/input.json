@@ -1,0 +1,19 @@
+{
+  "operation": "scan_text",
+  "language": "js",
+  "file": "src/runner.ts",
+  "lineParts": [
+    [
+      "import { exec } from 'node:child_process';"
+    ],
+    [
+      "export function run(cmd: string) {"
+    ],
+    [
+      "  return exec(cmd);"
+    ],
+    [
+      "}"
+    ]
+  ]
+}

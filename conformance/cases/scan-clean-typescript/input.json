@@ -1,0 +1,16 @@
+{
+  "operation": "scan_text",
+  "language": "js",
+  "file": "src/mathTool.ts",
+  "lineParts": [
+    [
+      "export function add(a: number, b: number): number {"
+    ],
+    [
+      "  return a + b;"
+    ],
+    [
+      "}"
+    ]
+  ]
+}
