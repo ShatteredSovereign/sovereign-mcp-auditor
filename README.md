@@ -2,7 +2,7 @@
 
 [![VS Code Marketplace](https://vsmarketplacebadges.dev/version-short/TylerTolbert.sovereign-mcp-auditor.svg)](https://marketplace.visualstudio.com/items?itemName=TylerTolbert.sovereign-mcp-auditor) [![Open VSX](https://img.shields.io/open-vsx/v/TylerTolbert/sovereign-mcp-auditor?label=Open%20VSX)](https://open-vsx.org/extension/TylerTolbert/sovereign-mcp-auditor) [![npm](https://img.shields.io/npm/v/sovereign-mcp-auditor)](https://www.npmjs.com/package/sovereign-mcp-auditor) [![CI](https://github.com/ShatteredSovereign/sovereign-mcp-auditor/actions/workflows/ci.yml/badge.svg)](https://github.com/ShatteredSovereign/sovereign-mcp-auditor/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/github/license/ShatteredSovereign/sovereign-mcp-auditor)](LICENSE)
 
-**See what your AI tools are doing with MCP.**
+**MCP security audit for VS Code and Grok Build.** See what your AI tools are doing with MCP.
 
 Built by Tyler Tolbert · Infinite Systems LLC
 
@@ -474,9 +474,10 @@ MIT © 2026 Infinite Systems LLC. See [LICENSE](LICENSE).
 
 ## More from Tyler
 
-- [GitHub profile](https://github.com/ShatteredSovereign)
-- [sovereign-llm-stream-parsers](https://github.com/ShatteredSovereign/sovereign-llm-stream-parsers)
-- [sovereign-ooxml-text-extract](https://github.com/ShatteredSovereign/sovereign-ooxml-text-extract)
-- [sovereign-repo-guardrails](https://github.com/ShatteredSovereign/sovereign-repo-guardrails)
-- [sovereign-pdf-extract](https://github.com/ShatteredSovereign/sovereign-pdf-extract)
-- [sovereign-accounting](https://github.com/ShatteredSovereign/sovereign-accounting)
+Other open-source projects by [Tyler Tolbert](https://github.com/ShatteredSovereign):
+
+- [sovereign-llm-stream-parsers](https://github.com/ShatteredSovereign/sovereign-llm-stream-parsers): SSE stream parsers for OpenAI-compatible and Anthropic APIs, with tool-call accumulation and a partial-JSON reader.
+- [sovereign-ooxml-text-extract](https://github.com/ShatteredSovereign/sovereign-ooxml-text-extract): plain text from .docx, .xlsx and .pptx files, with no runtime dependencies and limits on hostile archives.
+- [sovereign-repo-guardrails](https://github.com/ShatteredSovereign/sovereign-repo-guardrails): secret scan, dead exports, dependency audit and code-smell ratchets for a repository.
+- [sovereign-pdf-extract](https://github.com/ShatteredSovereign/sovereign-pdf-extract): local-first PDF and offline OCR text extraction with deterministic review flags.
+- [sovereign-accounting](https://github.com/ShatteredSovereign/sovereign-accounting): local-first double-entry bookkeeping CLI where agents propose, code checks, and only people sign.
