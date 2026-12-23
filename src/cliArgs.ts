@@ -32,7 +32,7 @@ export type CliCommand =
 
 export const USAGE = `Usage: sovereign-mcp-auditor scan [--workspace <dir>] [--format text|json|sarif] [--fail-on <level>] [--no-global]
 
-Finds the MCP server configs of Cursor, VS Code, Claude Desktop, Claude Code,
+Finds the MCP server configs of Grok Build, VS Code, Claude Desktop, Claude Code,
 Windsurf, Devin, OpenClaw and Hermes Agent, and statically scans each local
 server's source for risky capabilities. Read-only: it never writes a file.
 

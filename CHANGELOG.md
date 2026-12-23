@@ -4,11 +4,24 @@
 
 ### Added
 
+- **Grok Build TOML configs in the command-line scan** (`src/tomlSubset.ts`): scan now reads Grok Build's native workspace and user `.grok/config.toml` files (`$GROK_HOME/config.toml` when `GROK_HOME` is set), with servers under `[mcp_servers.<name>]`. The reader has no dependencies and checks the file as TOML 1.0 does; a file that is not valid TOML is named as not read. It refuses input over 64 MiB and values or keys nested more than 100 levels deep, and keeps `__proto__` as an ordinary key. The files are read-only and are not read by the extension. Known gaps: `.grok/config.toml` files in parent folders up to the git root, and fleet `managed_config.toml` files, are not read.
+- Release workflow (`.github/workflows/release.yml`) on version tags (v*): runs the full verification including the end-to-end test, publishes to npm with provenance through trusted publishing (OIDC), and attaches the .vsix and npm tarball to the GitHub Release. It needs the repository and workflow registered as a trusted publisher on npmjs.com.
+- `CODE_OF_CONDUCT.md` (Contributor Covenant 2.1), `.github/PULL_REQUEST_TEMPLATE.md` and `llms.txt`.
 - **Rate on Marketplace** command in the Command Palette (`Sovereign MCP Auditor: Rate on Marketplace`). It opens the extension's review page in the browser: the VS Code Marketplace reviews section in VS Code, VS Code Insiders and unknown editors, or the Open VSX reviews page in editors that install from Open VSX (VSCodium, Cursor, Windsurf, Positron, Theia, Trae, Kiro), detected from the editor's URI scheme and application name. The one-time notification after the third completed audit now offers **Rate Extension**, **Star on GitHub**, **Send Feedback** and **Don't ask again**. It uses the same stored flag as before, so anyone who already saw or dismissed it is not asked again, and no new notification was added. Trae is detected as Open VSX, but it uses its own extension registry, so there the Open VSX page may not be where a rating is recorded. Rating is never automatic and the extension sends no telemetry.
 - **Star on GitHub** command in the Command Palette, which opens the repository in the browser. After the third completed audit (monitoring started with at least one MCP server), the extension shows a one-time, non-blocking notification with **Star on GitHub**, **Send Feedback** (the existing Report a Bug or Request a Feature flow) and **Don't ask again**. It is marked as shown before it appears, so it never appears twice. Opening the repository uses no GitHub sign-in or token, and the prompt makes no network requests.
 - Command line: `--help`, `feedback --help` and an interactive `feedback` draft show the repository and feedback links only when run by a person in a terminal. Output is unchanged when piped, in CI, or with `--json` or `--format json|sarif`. No install script was added.
 
 - `check-update [--json]` CLI subcommand: asks the npm registry once whether a newer version is published, and prints the upgrade command when one is. It is manual only: nothing checks for updates on startup or in the background, and every other command stays offline. A package that is not on npm is reported as not published (exit 0); offline, a timeout (5 seconds) or an unusable response exits 2 with a short message and no stack trace.
+
+### Changed
+
+- Grok Build is named instead of Cursor in the CLI help, the README and the GitHub Pages site, because Grok Build reads `.cursor/mcp.json`. The internal source names (`cursor-mcp`, `cursor-global`) are unchanged, but the harness label in JSON and SARIF output, and SARIF partialFingerprints (which include the harness), change from "Cursor" to "Grok Build".
+- Marketplace and npm metadata: new description, keywords (vscode, grok build, claude, windsurf), qna link to GitHub issues, capabilities for untrusted and virtual workspaces, CI and license badges, `"type": "commonjs"` and a git+https repository URL (the publint suggestions).
+- README: install line names VS Code 1.85+ or a compatible editor such as Grok Build, VSCodium or Windsurf; the stale "once the package is on npm" sentence is gone; npm, CI and license badges; a "More from Tyler" footer. Em dashes removed.
+- GitHub Pages: "VS Code + Grok Build" badge, updated descriptions, title separator, and install links to the VS Code Marketplace, Open VSX and npm.
+- Every GitHub Action is pinned to a full commit SHA with a version comment.
+- CONTRIBUTING documents the CI policy: Ubuntu and Windows are required, macOS is non-blocking.
+- Unit tests for the extension's config reader and read-only document tabs.
 
 ## 0.3.0 (2026-12-22)
 

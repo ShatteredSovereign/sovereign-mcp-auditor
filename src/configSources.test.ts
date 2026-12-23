@@ -8,6 +8,7 @@ describe("configLocations", () => {
   it("lists workspace files first, then global files, on Linux", () => {
     expect(summary(configLocations({ platform: "linux", home: "/home/u", workspaceRoot: "/w" }))).toEqual([
       ["cursor-mcp", "workspace", "/w/.cursor/mcp.json"],
+      ["grok-project", "workspace", "/w/.grok/config.toml"],
       ["vscode-mcp", "workspace", "/w/.vscode/mcp.json"],
       ["vscode-settings", "workspace", "/w/.vscode/settings.json"],
       ["claude-code-project", "workspace", "/w/.mcp.json"],
@@ -27,6 +28,7 @@ describe("configLocations", () => {
       ["devin-user", "global", "/home/u/.config/devin/mcp_config.json"],
       ["openclaw", "global", "/home/u/.openclaw/openclaw.json"],
       ["hermes", "global", "/home/u/.hermes/config.yaml"],
+      ["grok-user", "global", "/home/u/.grok/config.toml"],
     ]);
   });
 
@@ -40,6 +42,7 @@ describe("configLocations", () => {
     const locations = configLocations({ platform: "win32", home: "C:\\Users\\u", appData: "C:\\Users\\u\\AppData\\Roaming", workspaceRoot: "D:\\w" });
     expect(summary(locations)).toEqual([
       ["cursor-mcp", "workspace", "D:\\w\\.cursor\\mcp.json"],
+      ["grok-project", "workspace", "D:\\w\\.grok\\config.toml"],
       ["vscode-mcp", "workspace", "D:\\w\\.vscode\\mcp.json"],
       ["vscode-settings", "workspace", "D:\\w\\.vscode\\settings.json"],
       ["claude-code-project", "workspace", "D:\\w\\.mcp.json"],
@@ -59,6 +62,7 @@ describe("configLocations", () => {
       ["devin-user", "global", "C:\\Users\\u\\AppData\\Roaming\\devin\\mcp_config.json"],
       ["openclaw", "global", "C:\\Users\\u\\.openclaw\\openclaw.json"],
       ["hermes", "global", "C:\\Users\\u\\AppData\\Local\\hermes\\config.yaml"],
+      ["grok-user", "global", "C:\\Users\\u\\.grok\\config.toml"],
     ]);
   });
 

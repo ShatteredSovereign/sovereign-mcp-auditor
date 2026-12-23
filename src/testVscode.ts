@@ -54,11 +54,19 @@ export const env = {
   },
 };
 
-export const Uri = {
-  parse(value: string): { toString(): string } {
-    return { toString: () => value };
-  },
-};
+class FakeUri {
+  private constructor(private readonly text: string) {}
+  static parse(value: string): FakeUri {
+    return new FakeUri(value);
+  }
+  static from(parts: { scheme: string; path: string }): FakeUri {
+    return new FakeUri(parts.scheme + ":" + parts.path);
+  }
+  toString(): string {
+    return this.text;
+  }
+}
+export const Uri = FakeUri;
 
 function notify(level: "info" | "warning" | "error") {
   return async (text: string, ...items: unknown[]): Promise<string | undefined> => {
@@ -69,6 +77,10 @@ function notify(level: "info" | "warning" | "error") {
 }
 
 export const window = {
+  async showTextDocument(document: { uri: { toString(): string } }, options: unknown) {
+    ws.opened.push({ uri: document.uri.toString(), options });
+    return document;
+  },
   showInformationMessage: notify("info"),
   showWarningMessage: notify("warning"),
   showErrorMessage: notify("error"),
@@ -77,3 +89,42 @@ export const window = {
 export enum ViewColumn {
   Beside = -2,
 }
+
+/** Workspace and document APIs, recorded for tests of extension-host helpers. */
+export const ws = {
+  folders: undefined as Array<{ uri: { fsPath: string } }> | undefined,
+  providers: new Map<string, { provideTextDocumentContent(uri: { toString(): string }): string }>(),
+  opened: [] as Array<{ uri: string; options: unknown }>,
+  languages: [] as Array<{ uri: string; language: string }>,
+  diffs: [] as unknown[][],
+  reset(): void {
+    this.folders = undefined;
+    this.providers = new Map();
+    this.opened = [];
+    this.languages = [];
+    this.diffs = [];
+  },
+};
+
+export const workspace = {
+  get workspaceFolders() {
+    return ws.folders;
+  },
+  registerTextDocumentContentProvider(scheme: string, provider: { provideTextDocumentContent(uri: { toString(): string }): string }) {
+    ws.providers.set(scheme, provider);
+    return { dispose: () => void ws.providers.delete(scheme) };
+  },
+  async openTextDocument(uri: { toString(): string }) {
+    return { uri };
+  },
+  get textDocuments(): Array<{ uri: { toString(): string } }> {
+    return [];
+  },
+};
+
+export const languages = {
+  async setTextDocumentLanguage(document: { uri: { toString(): string } }, language: string) {
+    ws.languages.push({ uri: document.uri.toString(), language });
+    return document;
+  },
+};

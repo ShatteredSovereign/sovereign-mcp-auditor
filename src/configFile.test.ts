@@ -192,3 +192,44 @@ describe("readConfigAt with hostile or odd files", () => {
     expect(readConfigAt({ source: "cursor-global", scope: "global", filePath: link, label: "l", serverMaps: [["mcpServers"]] })?.servers).toHaveLength(1);
   });
 });
+
+describe("Grok Build config.toml (read-only CLI scan)", () => {
+  const harness = (source: ConfigLocation["source"], scope: ConfigLocation["scope"] = "global"): Partial<ConfigLocation> => ({ source, scope, serverMaps: serverMapsFor(source) });
+  const summary = (config: ReturnType<typeof readConfigAt>) => config?.servers.map((s) => [s.name, s.transport, s.command ?? s.url]);
+  const grok = (scope: ConfigLocation["scope"]) => harness(scope === "workspace" ? "grok-project" : "grok-user", scope);
+
+  it("reads Grok Build's [mcp_servers.<name>] tables, stdio and remote", () => {
+    const text = '[models]\ndefault = "grok-build"\n\n[mcp_servers.filesystem]\ncommand = "npx"\nargs = ["-y", "fs"]\nenv = { API_KEY = "x" }\n\n[mcp_servers.linear]\nurl = "https://mcp.linear.app/mcp"\nheaders = { Authorization = "Bearer t" }\n';
+    const config = readConfigAt(at("config.toml", text, grok("workspace")));
+    expect(summary(config)).toEqual([["filesystem", "stdio", "npx"], ["linear", "http", "https://mcp.linear.app/mcp"]]);
+    expect(config).toMatchObject({ harness: "Grok Build", format: "toml", rewritable: false, scope: "workspace" });
+    expect(config?.servers[0]?.path).toEqual(["mcp_servers", "filesystem"]);
+  });
+
+  it("reads servers written as dotted keys or as one inline table", () => {
+    expect(summary(readConfigAt(at("a.toml", 'mcp_servers.one.command = "node"\nmcp_servers.one.args = ["s.js"]\n', grok("global"))))).toEqual([["one", "stdio", "node"]]);
+    expect(summary(readConfigAt(at("b.toml", 'mcp_servers = { two = { url = "https://t.example/mcp" } }\n', grok("global"))))).toEqual([["two", "http", "https://t.example/mcp"]]);
+  });
+
+  it("ignores a Grok Build config that lists no MCP servers", () => {
+    const problems: ConfigProblem[] = [];
+    expect(readConfigAt(at("c.toml", '[ui]\ntheme = "auto"\n', grok("global")), problems)).toBeNull();
+    expect(problems).toEqual([]);
+  });
+
+  it.each([
+    ["an unclosed string", '[mcp_servers.a]\ncommand = "node\n'],
+    ["a duplicate server table", '[mcp_servers.a]\ncommand = "x"\n[mcp_servers.a]\ncommand = "y"\n'],
+    ["a JSON file saved as .toml", '{ "mcp_servers": {} }'],
+    ["nesting built to overflow the stack", "[mcp_servers.a]\nargs = " + "[".repeat(5000) + "]".repeat(5000) + "\n"],
+    ["a server list that is an array of tables", '[[mcp_servers]]\ncommand = "x"\n'],
+  ])("reports %s as a problem instead of throwing", (name, text) => {
+    const problems: ConfigProblem[] = [];
+    const config = readConfigAt(at("bad.toml", text, grok("workspace")), problems);
+    expect(config).toBeNull();
+    if (name !== "a server list that is an array of tables") {
+      expect(problems).toHaveLength(1);
+      expect(problems[0]?.reason).toMatch(/not valid TOML/);
+    }
+  });
+});

@@ -11,7 +11,13 @@ npm run check:package && npm run check:cli && npm run check:npm
 xvfb-run -a npm run test:e2e    # Linux; plain `npm run test:e2e` on Windows and macOS
 ```
 
-`npm test` compiles first, because the scan worker and the ReDoS timing tests load the compiled files in `out/`. CI runs all of these on Node 22 and 24 on Linux, macOS and Windows, plus `npm audit` on the full dependency tree. Please make sure they pass locally before you open a pull request.
+`npm test` compiles first, because the scan worker and the ReDoS timing tests load the compiled files in `out/`. CI runs all of these on Node 22 and 24 on Linux, macOS and Windows, plus `npm audit` on the full dependency tree.
+
+## CI and the macOS runner queue
+
+The required checks for `main` are the Ubuntu and Windows jobs (`verify`, `e2e` and `action` on `ubuntu-latest` and `windows-latest`, Node 22 and 24). The macOS jobs run too, but they are not required: GitHub's macOS runners often sit in a queue for a long time, so a pull request can merge once the Ubuntu and Windows checks pass, and a macOS result that arrives later is still looked at. A macOS-only failure is treated as a bug and fixed before the next release. The same macOS jobs also run on pushes to `main`, so a queued macOS run still reports on the merged code.
+
+Please make sure the checks pass locally before you open a pull request.
 
 ## Where things live
 
@@ -20,7 +26,7 @@ xvfb-run -a npm run test:e2e    # Linux; plain `npm run test:e2e` on Windows and
 | Extension entry point, commands and UI wiring | `src/extension.ts` |
 | Traffic Inspector page | `src/auditorPanel.ts` (the view), `src/panelHtml.ts` (fills the template), `media/panel/` (HTML, CSS and script) |
 | Proxy (plain JavaScript; it runs as its own Node process) | `src/mcpProxy.js`, `src/proxySpawn.js`, `src/proxyArgs.js`, `src/jsonRpcFraming.js`, `src/rpcRouter.js` |
-| Config discovery, reading and rewriting | `src/configDiscovery.ts`, `src/configSources.ts`, `src/configReader.ts`, `src/configWriter.ts`, `src/json5.ts`, `src/jsonc.ts`, `src/yamlSubset.ts` |
+| Config discovery, reading and rewriting | `src/configDiscovery.ts`, `src/configSources.ts`, `src/configReader.ts`, `src/configWriter.ts`, `src/json5.ts`, `src/jsonc.ts`, `src/yamlSubset.ts`, `src/tomlSubset.ts` |
 | Static analysis | `src/staticRules.ts` (the rules), `src/staticAnalyzer.ts` (the scan), `src/sourceScanner.ts` and `src/scanWorker.ts` (runs it in a worker thread with a deadline), `src/serverAudit.ts` (which file a server runs) |
 | Integrity checks | `src/definitionPins.ts`, `src/definitionLint.ts`, `src/hiddenText.ts`, `src/uiResources.ts`, `src/htmlScan.ts`, `src/argumentScan.ts` |
 | Command-line scan | `src/cli.ts`, `src/cliArgs.ts`, `src/scan.ts`, `src/scanReport.ts` (text, JSON, exit codes), `src/sarif.ts` (SARIF 2.1.0) |

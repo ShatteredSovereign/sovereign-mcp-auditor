@@ -1,7 +1,7 @@
 {
   "name": "sovereign-mcp-auditor",
   "displayName": "Sovereign MCP Auditor",
-  "description": "See what your AI tools do over MCP: a traffic inspector, error detection and latency monitoring for your MCP servers.",
+  "description": "See what your AI tools do over MCP in VS Code and Grok Build: a traffic inspector, latency and error monitoring, and a read-only scan of MCP configs from 8 AI tools.",
   "version": "0.3.0",
   "publisher": "TylerTolbert",
   "license": "MIT",
@@ -29,11 +29,15 @@
     "proxy",
     "security",
     "scanner",
-    "sarif"
+    "sarif",
+    "vscode",
+    "grok build",
+    "claude",
+    "windsurf"
   ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/ShatteredSovereign/sovereign-mcp-auditor.git"
+    "url": "git+https://github.com/ShatteredSovereign/sovereign-mcp-auditor.git"
   },
   "bugs": {
     "url": "https://github.com/ShatteredSovereign/sovereign-mcp-auditor/issues"
@@ -224,6 +228,30 @@
   "overrides": {
     "@vscode/vsce": {
       "minimatch": "^11.0.10"
+    }
+  },
+  "type": "commonjs",
+  "qna": "https://github.com/ShatteredSovereign/sovereign-mcp-auditor/issues",
+  "badges": [
+    {
+      "url": "https://github.com/ShatteredSovereign/sovereign-mcp-auditor/actions/workflows/ci.yml/badge.svg",
+      "href": "https://github.com/ShatteredSovereign/sovereign-mcp-auditor/actions/workflows/ci.yml",
+      "description": "CI status"
+    },
+    {
+      "url": "https://img.shields.io/github/license/ShatteredSovereign/sovereign-mcp-auditor",
+      "href": "https://github.com/ShatteredSovereign/sovereign-mcp-auditor/blob/main/LICENSE",
+      "description": "MIT license"
+    }
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": true,
+      "description": "Works the same in a workspace you have not trusted. Nothing is rewritten until you run Enable Monitoring and confirm the list of files; a workspace config file that links outside the workspace is never read or rewritten."
+    },
+    "virtualWorkspaces": {
+      "supported": false,
+      "description": "Monitoring reads and rewrites MCP config files on the local disk and starts local proxy processes, which virtual workspaces (for example github.dev) do not provide."
     }
   }
 }
