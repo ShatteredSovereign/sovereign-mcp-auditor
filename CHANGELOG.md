@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.1 (2026-12-24)
+
+### Fixed
+
+- Release workflow (`.github/workflows/release.yml`): the "Build the release files" step now runs `npm run package` (`scripts/package-vsix.mjs`) instead of calling `npx vsce package` directly. The direct call failed because vsce refuses to run when both `.vscodeignore` and the `package.json` `"files"` allowlist exist, so the v0.4.0 release stopped in `verify` before `publish-npm`. 0.4.1 ships the zero-telemetry CLI update UX from 0.4.0. The v0.4.0 tag is unchanged.
+
 ## 0.3.1 (2026-12-23)
 
 ### Fixed

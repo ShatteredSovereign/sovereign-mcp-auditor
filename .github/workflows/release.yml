@@ -49,7 +49,9 @@ jobs:
         shell: bash
         run: |
           mkdir -p release
-          npx vsce package --out "release/sovereign-mcp-auditor-$(node -p "require('./package.json').version").vsix"
+          # npm run package stages the extension and strips package.json "files", because vsce
+          # refuses to run when both .vscodeignore and package.json "files" exist.
+          npm run package -- --out "release/sovereign-mcp-auditor-$(node -p "require('./package.json').version").vsix"
           npm pack --ignore-scripts --pack-destination release
           ls -l release
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
