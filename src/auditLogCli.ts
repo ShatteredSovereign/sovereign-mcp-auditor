@@ -37,6 +37,7 @@ Options:
   --format <format>       table (default), json, jsonl, or csv
   -h, --help              Show this help`;
 
+/** Injectable I/O callbacks for the `audit-log` CLI subcommand. */
 export interface AuditLogCliIo {
   readonly stdout: (text: string) => void;
   readonly stderr: (text: string) => void;

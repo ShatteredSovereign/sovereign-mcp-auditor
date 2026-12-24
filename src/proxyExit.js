@@ -31,6 +31,7 @@
 "use strict";
 
 const os = require("os");
+const POSIX_SIGNAL_EXIT_BASE = 128;
 
 /** How long after the server exits its output may take to drain before the proxy exits anyway. */
 const DRAIN_TIMEOUT_MS = 5000;
@@ -48,7 +49,7 @@ const DRAIN_TIMEOUT_MS = 5000;
 function exitCodeFor(code, signal, signals = os.constants.signals) {
   if (typeof code === "number") return code;
   const number = signal ? signals[signal] : undefined;
-  return typeof number === "number" ? 128 + number : 1;
+  return typeof number === "number" ? POSIX_SIGNAL_EXIT_BASE + number : 1;
 }
 
 /**
@@ -104,7 +105,7 @@ function exitAfterChild(child, { outputs, exit, timeoutMs = DRAIN_TIMEOUT_MS, se
   // `close` always follows `exit`; its code is the same.
   child.once("close", (exitCode, signal) => {
     code = exitCodeFor(exitCode, signal);
-    Promise.all(outputs.map(flushed)).then(finish);
+    void Promise.all(outputs.map(flushed)).then(finish, finish);
   });
 }
 

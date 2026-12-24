@@ -19,6 +19,9 @@ export type Notify = (message: string) => unknown;
 /** Findings named in one message; the rest are counted. */
 const MAX_LISTED = 3;
 
+const MAX_LABEL_LEN = 60;
+
+/** Watches proxied tool calls and emits one-time warnings when arguments look like credentials. */
 export class ArgumentWarnings {
   private readonly announced = new Set<string>();
   private readonly checked = new WeakSet<McpTrafficEntry>();
@@ -31,25 +34,29 @@ export class ArgumentWarnings {
     const params = entry.params as { name?: unknown; arguments?: unknown } | undefined;
     if (!params || typeof params !== "object") return;
     const tool = typeof params.name === "string" ? params.name : "(unnamed tool)";
-    // One line per kind of credential not announced yet for this server and tool.
+    const groups = this.collectNewGroups(entry.server, tool, scanArguments(params.arguments));
+    if (groups.length > 0) this.notify(describe(entry.server, tool, groups));
+  }
+
+  private collectNewGroups(server: string, tool: string, findings: readonly ArgumentFinding[]): Array<{ first: ArgumentFinding; count: number }> {
     const byKind = new Map<string, { first: ArgumentFinding; count: number }>();
-    for (const f of scanArguments(params.arguments)) {
-      const key = [entry.server, tool, f.kind].join("\u0000");
+    for (const f of findings) {
+      const key = [server, tool, f.kind].join("\u0000");
       if (this.announced.has(key) && !byKind.has(key)) continue;
       this.announced.add(key);
       const group = byKind.get(key);
       if (group) group.count++;
       else byKind.set(key, { first: f, count: 1 });
     }
-    if (byKind.size > 0) this.notify(describe(entry.server, tool, [...byKind.values()]));
+    return [...byKind.values()];
   }
 }
 
 function describe(server: string, tool: string, groups: ReadonlyArray<{ first: ArgumentFinding; count: number }>): string {
-  const listed = groups.slice(0, MAX_LISTED).map(({ first: f, count }) => `${f.label} at ${short(f.path, 60)} (${f.redacted})${count > 1 ? ` and ${count - 1} more like it` : ""}`);
+  const listed = groups.slice(0, MAX_LISTED).map(({ first: f, count }) => `${f.label} at ${short(f.path, MAX_LABEL_LEN)} (${f.redacted})${count > 1 ? ` and ${count - 1} more like it` : ""}`);
   const more = groups.length > MAX_LISTED ? `, and ${groups.length - MAX_LISTED} other kinds` : "";
   return (
-    `MCP Auditor: a call to "${short(tool, 60)}" on "${short(server, 60)}" included what looks like ${listed.join("; ")}${more}. ` +
+    `MCP Auditor: a call to "${short(tool, MAX_LABEL_LEN)}" on "${short(server, MAX_LABEL_LEN)}" included what looks like ${listed.join("; ")}${more}. ` +
     "The call was already sent (the auditor only warns). If that credential should not have gone to this server, rotate it."
   );
 }

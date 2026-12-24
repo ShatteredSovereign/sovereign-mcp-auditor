@@ -7,6 +7,10 @@
 
 export type CallStatus = "pending" | "success" | "error" | "timeout";
 
+const DEFAULT_MAX_TRAFFIC_ENTRIES = 500;
+const RADIX_BASE36 = 36;
+
+/** One observed JSON-RPC request, response, or notification on an MCP connection. */
 export interface McpTrafficEntry {
   id: string;
   timestamp: number;          // Unix ms
@@ -27,6 +31,7 @@ export interface McpTrafficEntry {
   responseRaw?: string;       // raw JSON-RPC response string
 }
 
+/** Aggregated latency, success-rate, and error statistics for one MCP server. */
 export interface ServerStats {
   name: string;
   totalCalls: number;
@@ -41,12 +46,13 @@ export interface ServerStats {
   baselineLatencyMs?: number; // computed after first 10 calls
 }
 
+/** Bounded in-memory ring buffer of observed MCP traffic entries and server statistics. */
 export class TrafficLog {
   private entries: McpTrafficEntry[] = [];
   private maxEntries: number;
   private listeners: Array<(entry: McpTrafficEntry) => void> = [];
 
-  constructor(maxEntries = 500) {
+  constructor(maxEntries = DEFAULT_MAX_TRAFFIC_ENTRIES) {
     this.maxEntries = maxEntries;
   }
 
@@ -107,73 +113,13 @@ export class TrafficLog {
 
   /** Compute per-server stats. */
   getServerStats(): ServerStats[] {
-    const byServer = new Map<string, McpTrafficEntry[]>();
-
-    for (const entry of this.entries) {
-      // Server health measures how the server answers. Exchanges the server
-      // started (sampling, roots, its notifications) are timed by the client.
-      if (entry.initiator === "server") continue;
-      if (!byServer.has(entry.server)) byServer.set(entry.server, []);
-      byServer.get(entry.server)!.push(entry);
-    }
-
-    const stats: ServerStats[] = [];
-
-    for (const [name, entries] of byServer) {
-      const completed = entries.filter(e => e.status !== "pending");
-      const successes = completed.filter(e => e.status === "success");
-      const errors = completed.filter(e => e.status === "error");
-      const latencies = completed
-        .map(e => e.latencyMs)
-        .filter((l): l is number => l !== undefined)
-        .sort((a, b) => a - b);
-
-      const avgLatencyMs =
-        latencies.length > 0
-          ? latencies.reduce((a, b) => a + b, 0) / latencies.length
-          : 0;
-
-      const p95LatencyMs =
-        latencies.length > 0
-          ? latencies[Math.floor(latencies.length * 0.95)]
-          : 0;
-
-      const consecutiveErrors = countConsecutiveErrors(entries);
-
-      // Baseline = avg of first 10 successful calls
-      const firstTen = successes.slice(0, 10);
-      const baselineLatencyMs =
-        firstTen.length >= 3
-          ? firstTen
-              .map(e => e.latencyMs!)
-              .reduce((a, b) => a + b, 0) / firstTen.length
-          : undefined;
-
-      const lastError = errors[errors.length - 1];
-      const lastCall = entries[entries.length - 1];
-
-      stats.push({
-        name,
-        totalCalls: completed.length,
-        successCount: successes.length,
-        errorCount: errors.length,
-        successRate:
-          completed.length > 0 ? successes.length / completed.length : 1,
-        avgLatencyMs,
-        p95LatencyMs: p95LatencyMs ?? 0,
-        consecutiveErrors,
-        ...(lastError?.error?.message !== undefined ? { lastErrorMessage: lastError.error.message } : {}),
-        ...(lastCall?.timestamp !== undefined ? { lastCallTime: lastCall.timestamp } : {}),
-        ...(baselineLatencyMs !== undefined ? { baselineLatencyMs } : {}),
-      });
-    }
-
-    return stats.sort((a, b) => b.totalCalls - a.totalCalls);
+    const byServer = groupClientEntries(this.entries);
+    return [...byServer.entries()].map(([name, entries]) => computeStatsForServer(name, entries)).sort((a, b) => b.totalCalls - a.totalCalls);
   }
 
   /** Generate unique entry id. */
   static generateId(): string {
-    return `mcp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    return `mcp-${Date.now()}-${Math.random().toString(RADIX_BASE36).slice(2, 8)}`;
   }
 
   get size(): number {
@@ -192,4 +138,46 @@ function countConsecutiveErrors(entries: readonly McpTrafficEntry[]): number {
     else if (entry && entry.status !== "pending") break;
   }
   return count;
+}
+
+function groupClientEntries(entries: readonly McpTrafficEntry[]): Map<string, McpTrafficEntry[]> {
+  const byServer = new Map<string, McpTrafficEntry[]>();
+  for (const entry of entries) {
+    if (entry.initiator === "server") continue;
+    const list = byServer.get(entry.server) ?? [];
+    list.push(entry);
+    byServer.set(entry.server, list);
+  }
+  return byServer;
+}
+
+function computeBaselineLatency(successes: readonly McpTrafficEntry[]): number | undefined {
+  const firstTen = successes.slice(0, 10);
+  if (firstTen.length < 3) return undefined;
+  return firstTen.map((e) => e.latencyMs ?? 0).reduce((a, b) => a + b, 0) / firstTen.length;
+}
+
+function computeStatsForServer(name: string, entries: readonly McpTrafficEntry[]): ServerStats {
+  const completed = entries.filter((e) => e.status !== "pending");
+  const successes = completed.filter((e) => e.status === "success");
+  const errors = completed.filter((e) => e.status === "error");
+  const latencies = completed.map((e) => e.latencyMs).filter((l): l is number => l !== undefined).sort((a, b) => a - b);
+  const avgLatencyMs = latencies.length > 0 ? latencies.reduce((a, b) => a + b, 0) / latencies.length : 0;
+  const p95LatencyMs = latencies.length > 0 ? (latencies[Math.floor(latencies.length * 0.95)] ?? 0) : 0;
+  const baselineLatencyMs = computeBaselineLatency(successes);
+  const lastError = errors[errors.length - 1];
+  const lastCall = entries[entries.length - 1];
+  return {
+    name,
+    totalCalls: completed.length,
+    successCount: successes.length,
+    errorCount: errors.length,
+    successRate: completed.length > 0 ? successes.length / completed.length : 1,
+    avgLatencyMs,
+    p95LatencyMs,
+    consecutiveErrors: countConsecutiveErrors(entries),
+    ...(lastError?.error?.message !== undefined ? { lastErrorMessage: lastError.error.message } : {}),
+    ...(lastCall?.timestamp !== undefined ? { lastCallTime: lastCall.timestamp } : {}),
+    ...(baselineLatencyMs !== undefined ? { baselineLatencyMs } : {}),
+  };
 }

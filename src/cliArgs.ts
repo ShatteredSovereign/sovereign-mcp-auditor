@@ -106,8 +106,24 @@ function setFormat(draft: ScanDraft, format: OutputFormat): string | undefined {
   return undefined;
 }
 
+function splitOptionArg(rest: readonly string[], i: number, arg: string): { name: string; value: string | undefined; inline: boolean } {
+  const eq = arg.indexOf("=");
+  const inline = eq !== -1;
+  return { name: inline ? arg.slice(0, eq) : arg, value: inline ? arg.slice(eq + 1) : rest[i + 1], inline };
+}
+
+function parseValueOption(rest: readonly string[], i: number, arg: string, draft: ScanDraft): Step {
+  const { name, value, inline } = splitOptionArg(rest, i, arg);
+  const option = Object.prototype.hasOwnProperty.call(VALUE_OPTIONS, name) ? VALUE_OPTIONS[name] : undefined;
+  if (!option) return { error: `unknown option '${arg}'` };
+  if (!value || (!inline && value.startsWith("--"))) return { error: `${name} needs ${option.needs}` };
+  const error = option.set(draft, value);
+  return error ? { error } : { next: i + (inline ? 1 : 2) };
+}
+
 function parseOption(rest: readonly string[], i: number, draft: ScanDraft): Step {
   const arg = rest[i];
+  if (arg === undefined) return { error: "missing argument" };
   if (arg === "--json") {
     const error = setFormat(draft, "json");
     return error ? { error } : { next: i + 1 };
@@ -116,25 +132,10 @@ function parseOption(rest: readonly string[], i: number, draft: ScanDraft): Step
     draft.includeGlobal = false;
     return { next: i + 1 };
   }
-  if (arg === undefined) return { error: "missing argument" };
-  const eq = arg.indexOf("=");
-  const name = eq === -1 ? arg : arg.slice(0, eq);
-  const option = Object.prototype.hasOwnProperty.call(VALUE_OPTIONS, name) ? VALUE_OPTIONS[name] : undefined;
-  if (!option) return { error: `unknown option '${arg}'` };
-  const inline = eq !== -1;
-  const value = inline ? arg.slice(eq + 1) : rest[i + 1];
-  if (!value || (!inline && value.startsWith("--"))) return { error: `${name} needs ${option.needs}` };
-  const error = option.set(draft, value);
-  return error ? { error } : { next: i + (inline ? 1 : 2) };
+  return parseValueOption(rest, i, arg, draft);
 }
 
-function parseScanOptions(rest: readonly string[]): CliCommand {
-  const draft: ScanDraft = { includeGlobal: true };
-  for (let i = 0; i < rest.length; ) {
-    const step = parseOption(rest, i, draft);
-    if ("error" in step) return { kind: "error", message: step.error };
-    i = step.next;
-  }
+function finalizeScanDraft(draft: ScanDraft): CliCommand {
   const format = draft.format ?? "text";
   if (draft.sarifRoot !== undefined && format !== "sarif") return { kind: "error", message: "--sarif-root only applies to --format sarif" };
   return {
@@ -145,6 +146,16 @@ function parseScanOptions(rest: readonly string[]): CliCommand {
     ...(draft.sarifRoot !== undefined ? { sarifRoot: draft.sarifRoot } : {}),
     includeGlobal: draft.includeGlobal,
   };
+}
+
+function parseScanOptions(rest: readonly string[]): CliCommand {
+  const draft: ScanDraft = { includeGlobal: true };
+  for (let i = 0; i < rest.length; ) {
+    const step = parseOption(rest, i, draft);
+    if ("error" in step) return { kind: "error", message: step.error };
+    i = step.next;
+  }
+  return finalizeScanDraft(draft);
 }
 
 /** Parse `argv` (without the node and script paths). */

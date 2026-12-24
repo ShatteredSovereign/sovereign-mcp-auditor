@@ -25,10 +25,11 @@ const config = (servers: ScannedServer[], filePath = "/repo/.mcp.json"): Scanned
 const report = (configs: ScannedConfig[], problems: ScanReport["problems"] = []): ScanReport => ({ searched: [], configs, problems, counts: { critical: 0, high: 0, medium: 0, clean: 0, "not-scanned": 0 } });
 const options = { root: "/repo", toolVersion: "0.1.8", pathApi: path.posix };
 
-function expectValid(r: ScanReport, label: string): void {
+function expectValid(r: ScanReport, label: string): boolean {
   const log = JSON.parse(JSON.stringify(toSarif(r, options)));
-  const ok = validate(log);
+  const ok = Boolean(validate(log));
   expect(ok, `${label}: ${JSON.stringify(validate.errors?.slice(0, 3))}`).toBe(true);
+  return ok;
 }
 
 describe("SARIF 2.1.0 schema conformance", () => {
@@ -38,7 +39,7 @@ describe("SARIF 2.1.0 schema conformance", () => {
   });
 
   it("accepts an empty report, a report with only unreadable files and a clean server", () => {
-    expectValid(report([]), "empty");
+    expect(expectValid(report([]), "empty")).toBe(true);
     expectValid(report([], [{ filePath: "/repo/.mcp.json", reason: "not valid JSON" }, { filePath: "/home/me/x", reason: "denied" }]), "problems");
     expectValid(report([config([server([])])]), "clean");
   });
@@ -46,13 +47,13 @@ describe("SARIF 2.1.0 schema conformance", () => {
   it("accepts every severity, every category and each kind of location", () => {
     const categories = [...new Set([...DANGER_PATTERNS.map((p) => p.category), ...COMBINATION_RULES.map((c) => c.category)])];
     const findings = categories.flatMap((category) => (["critical", "high", "medium", "info"] as const).map((severity) => finding({ category, severity })));
-    expectValid(report([config([server(findings)])]), "all categories");
+    expect(expectValid(report([config([server(findings)])]), "all categories")).toBe(true);
     expectValid(report([config([server([finding({ file: "/elsewhere/x.js" }), (() => { const f = finding(); delete f.file; delete f.line; return f; })()])])]), "fallback to the config file");
     expectValid(report([config([server([finding({ file: "/elsewhere/x.js" })])], "/home/me/.claude.json")]), "logical location only");
   });
 
   it("accepts hostile text, odd characters and lone surrogates", () => {
     const hostile = "\u001b[2J\u202e [x](1) \ud800 \u{e0041}\u{1f600} \\ \"\n<script>";
-    expectValid(report([config([server([finding({ description: hostile, snippet: hostile, file: `/repo/${hostile}.js`, category: hostile })], hostile)])], [{ filePath: `/repo/${hostile}`, reason: hostile }]), "hostile");
+    expect(expectValid(report([config([server([finding({ description: hostile, snippet: hostile, file: `/repo/${hostile}.js`, category: hostile })], hostile)])], [{ filePath: `/repo/${hostile}`, reason: hostile }]), "hostile")).toBe(true);
   });
 });

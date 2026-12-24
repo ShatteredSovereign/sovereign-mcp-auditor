@@ -22,7 +22,8 @@
  * - Storage failures never throw into monitoring: the prompt is skipped.
  */
 
-import { REPOSITORY_URL } from "./cliStarLinks";
+/** Public GitHub repository URL for Sovereign MCP Auditor. */
+export const REPOSITORY_URL = "https://github.com/ShatteredSovereign/sovereign-mcp-auditor";
 
 /** Completed audits needed before the prompt may appear. */
 export const STAR_PROMPT_AFTER_AUDITS = 3;
@@ -32,7 +33,6 @@ export const AUDIT_COUNT_KEY = "sovereign-mcp-auditor.starPrompt.completedAudits
 /** globalState key: true once the prompt has been shown (or can no longer be shown safely). */
 export const PROMPT_SHOWN_KEY = "sovereign-mcp-auditor.starPrompt.shown";
 
-export { REPOSITORY_URL };
 
 export const RATE_ACTION = "Rate Extension";
 export const STAR_ACTION = "Star on GitHub";
@@ -66,6 +66,7 @@ function storedCount(value: unknown): number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : 0;
 }
 
+/** Coordinates the one-time milestone prompt after three completed audits. */
 export class StarPrompt {
   /** Tail of the queue that serializes recordAudit calls. */
   private queue: Promise<void> = Promise.resolve();

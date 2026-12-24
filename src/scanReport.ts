@@ -39,12 +39,14 @@ const FAILING_LEVELS: Readonly<Record<FailOn, readonly RiskLevel[]>> = {
   none: [],
 };
 
+/** Compute the CLI exit code for a scan report given the configured failure threshold. */
 export function exitCodeFor(report: ScanReport, failOn: FailOn = "high"): number {
   if (FAILING_LEVELS[failOn].some((level) => report.counts[level] > 0)) return EXIT_FINDINGS;
   if (report.problems.length > 0) return EXIT_UNREADABLE;
   return EXIT_OK;
 }
 
+/** Format a static scan report as pretty-printed JSON. */
 export function formatJson(report: ScanReport, failOn: FailOn = "high"): string {
   return JSON.stringify({ tool: "sovereign-mcp-auditor", kind: "static-scan", ...report, exitCode: exitCodeFor(report, failOn) }, null, 2);
 }
@@ -62,25 +64,27 @@ function serverLines(server: ScannedServer, harness: string): string[] {
   return lines;
 }
 
+function formatProblemSection(problems: ScanReport["problems"]): string[] {
+  if (problems.length === 0) return [];
+  return ["", `Config files that could not be read (${problems.length}):`, ...problems.map((p) => `  ${reveal(p.filePath)}: ${reveal(p.reason)}`)];
+}
+
+function formatServerSection(configs: ScanReport["configs"], total: number): string[] {
+  if (total === 0) return [];
+  const lines = ["", `Servers (${total}):`];
+  for (const config of configs) lines.push(...config.servers.flatMap((s) => serverLines(s, config.harness)));
+  return lines;
+}
+
+/** Format a static scan report as human-readable terminal text. */
 export function formatText(report: ScanReport): string {
   const out: string[] = ["Sovereign MCP Auditor: static scan (read-only)"];
   if (report.workspace) out.push(`Workspace: ${reveal(report.workspace)}`);
   out.push("");
-
   const servers = report.configs.reduce((n, c) => n + c.servers.length, 0);
   out.push(report.configs.length === 0 ? `No MCP config with servers found (looked in ${report.searched.length} places; --json lists them).` : `Config files with servers (${report.configs.length}):`);
   for (const config of report.configs) out.push(`  ${config.harness}: ${reveal(config.filePath)} (${config.servers.length} server${config.servers.length === 1 ? "" : "s"}, ${config.scope})`);
-
-  if (report.problems.length > 0) {
-    out.push("", `Config files that could not be read (${report.problems.length}):`);
-    for (const problem of report.problems) out.push(`  ${reveal(problem.filePath)}: ${reveal(problem.reason)}`);
-  }
-
-  if (servers > 0) {
-    out.push("", `Servers (${servers}):`);
-    for (const config of report.configs) for (const server of config.servers) out.push(...serverLines(server, config.harness));
-  }
-
+  out.push(...formatProblemSection(report.problems), ...formatServerSection(report.configs, servers));
   const c = report.counts;
   out.push("", `Summary: ${servers} server(s): ${c.critical} critical, ${c.high} high, ${c.medium} medium, ${c.clean} clean, ${c["not-scanned"]} not scanned.`);
   out.push("Pattern matching on source code points at lines worth reading; a clean result does not prove a server safe.");

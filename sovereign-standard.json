@@ -1,0 +1,40 @@
+{
+  "security": {
+    "allowChildProcess": [
+      "src/egressMonitor.ts",
+      "src/feedbackSystem.ts",
+      "src/integrationHarness.ts",
+      "src/mcpProxy.js",
+      "src/processTree.ts"
+    ],
+    "ignorePromptInjectionPaths": [
+      "CHANGELOG.md",
+      "README.md",
+      "src/definitionLint.test.ts",
+      "src/hiddenText.test.ts",
+      "src/pinReview.test.ts",
+      "src/sarif.test.ts",
+      "test/fixtures/poisoned-server.js"
+    ]
+  },
+  "quality": {
+    "cliFiles": [
+      "src/checkUpdate.ts",
+      "src/cli.ts",
+      "src/cliArgs.ts",
+      "src/cliStarLinks.ts",
+      "src/feedbackCli.ts",
+      "src/feedbackSystem.ts",
+      "src/mcpProxy.js",
+      "src/proxyArgs.js",
+      "src/proxyExit.js",
+      "src/proxySpawn.js",
+      "src/scanReport.ts",
+      "src/integrationHarness.ts"
+    ],
+    "allowDeadExports": [
+      "src/mcpProxy.js",
+      "src/scanWorker.ts"
+    ]
+  }
+}

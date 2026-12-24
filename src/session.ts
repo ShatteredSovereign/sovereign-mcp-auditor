@@ -80,29 +80,45 @@ export function withFile(session: Session, file: SessionFile): Session {
   return { ...session, files: [...others, { ...file, ...(backupPath !== undefined ? { backupPath } : {}) }] };
 }
 
+function asObj(value: unknown): Record<string, unknown> | null {
+  return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : null;
+}
+
 function parseSessionFile(value: unknown): SessionFile | null {
-  if (typeof value !== "object" || value === null) return null;
-  const record = value as Record<string, unknown>;
-  if (typeof record.path !== "string" || typeof record.writtenHash !== "string" || !isKnownSource(record.source)) return null;
-  if (record.backupPath !== undefined && typeof record.backupPath !== "string") return null;
-  return { path: record.path, source: record.source, writtenHash: record.writtenHash, ...(typeof record.backupPath === "string" ? { backupPath: record.backupPath } : {}) };
+  const record = asObj(value);
+  if (!record || typeof record.path !== "string" || typeof record.writtenHash !== "string" || !isKnownSource(record.source)) return null;
+  const hasBackup = record.backupPath !== undefined;
+  if (hasBackup && typeof record.backupPath !== "string") return null;
+  return {
+    path: record.path,
+    source: record.source,
+    writtenHash: record.writtenHash,
+    ...(typeof record.backupPath === "string" ? { backupPath: record.backupPath } : {}),
+  };
+}
+
+function isValidSessionHeader(record: Record<string, unknown>): record is { version: 1; pid: number; startedAt: string; ipcPath: string; files: unknown[] } {
+  return (
+    record.version === 1 &&
+    typeof record.pid === "number" &&
+    typeof record.startedAt === "string" &&
+    typeof record.ipcPath === "string" &&
+    Array.isArray(record.files)
+  );
 }
 
 /** Parse a journal; null when it is not one this version wrote. */
 export function parseSession(text: string): Session | null {
-  let value: unknown;
+  let raw: unknown;
   try {
-    value = JSON.parse(text);
+    raw = JSON.parse(text);
   } catch {
     return null;
   }
-  if (typeof value !== "object" || value === null) return null;
-  const record = value as Record<string, unknown>;
-  if (record.version !== 1 || typeof record.pid !== "number" || typeof record.startedAt !== "string") return null;
-  if (typeof record.ipcPath !== "string" || !Array.isArray(record.files)) return null;
+  const record = asObj(raw);
+  if (!record || !isValidSessionHeader(record)) return null;
   const files = record.files.map(parseSessionFile);
-  if (files.some((f) => f === null)) return null;
-  return { version: 1, pid: record.pid, startedAt: record.startedAt, ipcPath: record.ipcPath, files: files as SessionFile[] };
+  return files.some((f) => f === null) ? null : { version: 1, pid: record.pid, startedAt: record.startedAt, ipcPath: record.ipcPath, files: files as SessionFile[] };
 }
 
 /** Every readable journal in `sessionsDir`. Unreadable ones are left on disk and skipped. */

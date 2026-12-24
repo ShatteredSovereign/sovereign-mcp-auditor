@@ -14,6 +14,9 @@
 
 import * as fs from "fs";
 import * as path from "path";
+import { readBoundedUtf8 } from "./boundedRead";
+
+const MAX_BACKUP_BYTES = 64 * 1024 * 1024;
 import { commandIsProxyLayer } from "./unwrapProxy";
 import { isKnownSource, type McpConfigSource } from "./configSources";
 
@@ -43,10 +46,6 @@ export function metaPathFor(backupPath: string): string {
   return backupPath.replace(/\.json$/, META_SUFFIX);
 }
 
-function isBackupSource(value: unknown): value is BackupSource {
-  return isKnownSource(value);
-}
-
 function parseMeta(text: string): BackupMeta | null {
   let value: unknown;
   try {
@@ -56,7 +55,7 @@ function parseMeta(text: string): BackupMeta | null {
   }
   if (typeof value !== "object" || value === null) return null;
   const record = value as Record<string, unknown>;
-  if (!isBackupSource(record.source)) return null;
+  if (!isKnownSource(record.source)) return null;
   if (typeof record.originalPath !== "string" || typeof record.createdAt !== "string") return null;
   return { source: record.source, originalPath: record.originalPath, createdAt: record.createdAt };
 }
@@ -83,18 +82,24 @@ export function createBackup(
 }
 
 /** List every backup that has readable metadata, oldest first. */
+function loadBackupRecord(backupDir: string, name: string): BackupRecord | null {
+  if (!name.includes(BACKUP_INFIX) || !name.endsWith(".json") || name.endsWith(META_SUFFIX)) return null;
+  const backupPath = path.join(backupDir, name);
+  const metaFile = metaPathFor(backupPath);
+  if (!fs.existsSync(metaFile)) return null;
+  const meta = parseMeta(fs.readFileSync(metaFile, "utf-8"));
+  return meta ? { backupPath, meta } : null;
+}
+
+/** List every backup that has readable metadata, oldest first. */
 export function listBackups(backupDir: string): BackupRecord[] {
   if (!fs.existsSync(backupDir)) return [];
-  const records: BackupRecord[] = [];
-  for (const name of fs.readdirSync(backupDir).sort()) {
-    if (!name.includes(BACKUP_INFIX) || !name.endsWith(".json") || name.endsWith(META_SUFFIX)) continue;
-    const backupPath = path.join(backupDir, name);
-    const metaFile = metaPathFor(backupPath);
-    if (!fs.existsSync(metaFile)) continue;
-    const meta = parseMeta(fs.readFileSync(metaFile, "utf-8"));
-    if (meta) records.push({ backupPath, meta });
-  }
-  return records.sort((a, b) => a.meta.createdAt.localeCompare(b.meta.createdAt));
+  return fs
+    .readdirSync(backupDir)
+    .sort()
+    .map((name) => loadBackupRecord(backupDir, name))
+    .filter((r): r is BackupRecord => r !== null)
+    .sort((a, b) => a.meta.createdAt.localeCompare(b.meta.createdAt));
 }
 
 /** True when the backup text still contains an auditor proxy entry. */
@@ -127,7 +132,7 @@ export function newestMatchingBackup(backupDir: string, source: BackupSource, fi
     .pop();
   if (!newest) return undefined;
   try {
-    return fs.readFileSync(newest.backupPath, "utf-8") === fs.readFileSync(filePath, "utf-8") ? newest.backupPath : undefined;
+    return readBoundedUtf8(newest.backupPath, MAX_BACKUP_BYTES) === readBoundedUtf8(filePath, MAX_BACKUP_BYTES) ? newest.backupPath : undefined;
   } catch {
     return undefined;
   }

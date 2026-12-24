@@ -18,6 +18,7 @@ import * as vscode from "vscode";
 const SCHEME = "sovereign-mcp-auditor";
 const MAX_DOCUMENTS = 50;
 
+/** Helper for opening and diffing read-only virtual documents in VS Code. */
 export interface ReadOnlyDocs {
   /** Open `text` in a read-only tab titled `title`. */
   show(title: string, text: string, language?: string): Promise<void>;
@@ -60,12 +61,14 @@ export function registerReadOnlyDocs(context: vscode.ExtensionContext): ReadOnly
       const left = store(`${title} (before)`, before);
       const right = store(`${title} (after)`, after);
       await vscode.commands.executeCommand("vscode.diff", left, right, title, { preview: true, viewColumn: vscode.ViewColumn.Beside });
-      if (language) {
-        for (const uri of [left, right]) {
-          const document = vscode.workspace.textDocuments.find((d) => d.uri.toString() === uri.toString());
-          if (document) await vscode.languages.setTextDocumentLanguage(document, language);
-        }
-      }
+      if (language) await applyLanguages([left, right], language);
     },
   };
+}
+
+async function applyLanguages(uris: readonly vscode.Uri[], language: string): Promise<void> {
+  for (const uri of uris) {
+    const document = vscode.workspace.textDocuments.find((d) => d.uri.toString() === uri.toString());
+    if (document) await vscode.languages.setTextDocumentLanguage(document, language);
+  }
 }

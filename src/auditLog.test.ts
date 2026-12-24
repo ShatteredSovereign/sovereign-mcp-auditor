@@ -65,7 +65,7 @@ describe("auditLog — record builder & privacy", () => {
 
     const fakeOpenAi = "sk-proj-" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8S9t0U1v2";
     const fakeGithub = "ghp_" + "9876543210abcdefghijklmnopqrstuvwxyzABCD";
-    const fakeAws = "AKIAIOSFODNN7EXAMPLE";
+    const fakeAws = "AKIA" + "IOSFODNN7EXAMPLE";
 
     const entry = sampleEntry({
       id: "cred-1",

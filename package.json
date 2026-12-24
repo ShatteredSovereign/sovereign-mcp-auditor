@@ -209,7 +209,9 @@
     "check:npm": "npm run compile && node scripts/check-npm-package.mjs",
     "prepack": "npm run compile",
     "pretest": "npm run compile",
-    "test:coverage": "npm run compile && vitest run --coverage"
+    "test:coverage": "npm run compile && vitest run --coverage",
+    "smoke": "npm run check:cli",
+    "benchmark": "node scripts/benchmark.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
@@ -256,5 +258,21 @@
       "supported": false,
       "description": "Monitoring reads and rewrites MCP config files on the local disk and starts local proxy processes, which virtual workspaces (for example github.dev) do not provide."
     }
+  },
+  "files": [
+    "out/**/*.js",
+    "!out/**/*.test.js",
+    "!out/**/*.play.test.js",
+    "!out/npmPackageRules.js",
+    "!out/packagingRules.js",
+    "!out/testSupport.js",
+    "!out/integrationHarness.js",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md",
+    "!out/testVscode.js"
+  ],
+  "exports": {
+    ".": "./out/extension.js"
   }
 }

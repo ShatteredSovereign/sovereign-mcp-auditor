@@ -24,7 +24,7 @@ class MemoryStorage implements PromptStorage {
     return this.data.get(key);
   }
   async update(key: string, value: unknown): Promise<void> {
-    if (this.delay) await new Promise((r) => setTimeout(r, 1));
+    if (this.delay) await new Promise<void>((r) => setImmediate(r));
     if (this.failWrites) throw new Error("storage unavailable");
     this.writes += 1;
     this.data.set(key, value);
@@ -60,7 +60,7 @@ function harness(options: { delay?: boolean; answer?: string | undefined } = {})
     showInformationMessage: async (message, ...actions) => {
       h.shown.push([message, ...actions]);
       if (h.throwOnShow) throw new Error("no window");
-      await new Promise((r) => setTimeout(r, 2));
+      await new Promise<void>((r) => setImmediate(r));
       return h.answer;
     },
     openExternal: async (url) => {

@@ -18,11 +18,13 @@ import { parseCliArgs, USAGE, type CliCommand } from "./cliArgs";
 import { processTerminalFacts, showStarLinks, STAR_LINKS_HELP, type TerminalFacts } from "./cliStarLinks";
 import type { Host } from "./configDiscovery";
 import { feedbackMain, realProcess } from "./feedbackSystem";
+import { currentHost } from "./configDiscovery";
 import { runScan, type ScanReport } from "./scan";
 import { formatSarif } from "./sarif";
 import type { SourceScanner } from "./sourceScanner";
 import { EXIT_OK, EXIT_USAGE, exitCodeFor, formatJson, formatText } from "./scanReport";
 
+/** Injectable I/O and host hooks for the CLI entry point. */
 export interface CliIo {
   readonly stdout: (text: string) => void;
   readonly stderr: (text: string) => void;
@@ -73,51 +75,54 @@ function render(command: ScanCommand, report: ScanReport, workspace: string, io:
 }
 
 /** Run the CLI and return the exit code. Never rejects. */
-export async function main(argv: readonly string[], io: CliIo): Promise<number> {
+async function dispatchSubcommand(argv: readonly string[], io: CliIo): Promise<number | null> {
   if (argv[0] === "feedback") {
-    const run = io.feedback ?? ((args) => feedbackMain(args, packageInfo(), "sovereign-mcp-auditor", undefined, realProcess()));
+    const run = io.feedback ?? ((args) => feedbackMain(args, { pkg: packageInfo(), command: "sovereign-mcp-auditor" }, realProcess()));
     return run(argv.slice(1));
   }
   if (argv[0] === "check-update") {
-    // The only command that contacts the network, and only because the user asked.
     return runCheckUpdate(argv.slice(1), packageInfo(), { out: (text) => io.stdout(text.replace(/\n$/, "")), err: (text) => io.stderr(text.replace(/\n$/, "")) }, { ...io.update, command: "sovereign-mcp-auditor" });
   }
-  if (argv[0] === "audit-log") {
-    return runAuditLogCli(argv.slice(1), io);
-  }
-  const command = parseCliArgs(argv);
-  if (command.kind === "error") {
-    io.stderr(`sovereign-mcp-auditor: ${command.message}\n\n${USAGE}`);
-    return EXIT_USAGE;
-  }
-  if (command.kind !== "scan") {
-    if (command.kind !== "help") {
-      io.stdout(version());
-      return EXIT_OK;
-    }
-    const facts = (io.terminal ?? processTerminalFacts)(argv);
-    io.stdout(showStarLinks(facts) ? USAGE + STAR_LINKS_HELP : USAGE);
-    return EXIT_OK;
-  }
+  if (argv[0] === "audit-log") return runAuditLogCli(argv.slice(1), io);
+  return null;
+}
 
+function handleInfoCommand(kind: "help" | "version", argv: readonly string[], io: CliIo): number {
+  if (kind === "version") { io.stdout(version()); return EXIT_OK; }
+  const facts = (io.terminal ?? processTerminalFacts)(argv);
+  io.stdout(showStarLinks(facts) ? USAGE + STAR_LINKS_HELP : USAGE);
+  return EXIT_OK;
+}
+
+function validateScanDirs(command: ScanCommand, io: CliIo): string | null {
   const workspace = path.resolve(io.cwd, command.workspace ?? ".");
-  if (!isFolder(workspace)) {
-    io.stderr(`sovereign-mcp-auditor: --workspace ${workspace} is not a folder`);
-    return EXIT_USAGE;
-  }
+  if (!isFolder(workspace)) { io.stderr(`sovereign-mcp-auditor: --workspace ${workspace} is not a folder`); return null; }
   const sarifRoot = command.sarifRoot === undefined ? undefined : path.resolve(io.cwd, command.sarifRoot);
-  if (sarifRoot !== undefined && !isFolder(sarifRoot)) {
-    io.stderr(`sovereign-mcp-auditor: --sarif-root ${sarifRoot} is not a folder`);
-    return EXIT_USAGE;
-  }
+  if (sarifRoot !== undefined && !isFolder(sarifRoot)) { io.stderr(`sovereign-mcp-auditor: --sarif-root ${sarifRoot} is not a folder`); return null; }
+  return workspace;
+}
+
+async function executeScanCommand(command: ScanCommand, io: CliIo): Promise<number> {
+  const workspace = validateScanDirs(command, io);
+  if (!workspace) return EXIT_USAGE;
   try {
-    const report = await runScan({ workspaceRoot: workspace, includeGlobal: command.includeGlobal, ...(io.host !== undefined ? { host: io.host } : {}), ...(io.scanner !== undefined ? { scanner: io.scanner } : {}) });
+    const report = await runScan({ workspaceRoot: workspace, includeGlobal: command.includeGlobal, host: io.host ?? currentHost(process.env), ...(io.scanner ? { scanner: io.scanner } : {}) });
     io.stdout(render(command, report, workspace, io));
     return exitCodeFor(report, command.failOn);
   } catch (err) {
     io.stderr(`sovereign-mcp-auditor: scan failed: ${err instanceof Error ? err.message : String(err)}`);
     return EXIT_USAGE;
   }
+}
+
+/** Execute the `sovereign-mcp-auditor` CLI and return its process exit code. */
+export async function main(argv: readonly string[], io: CliIo): Promise<number> {
+  const sub = await dispatchSubcommand(argv, io);
+  if (sub !== null) return sub;
+  const command = parseCliArgs(argv);
+  if (command.kind === "error") { io.stderr(`sovereign-mcp-auditor: ${command.message}\n\n${USAGE}`); return EXIT_USAGE; }
+  if (command.kind !== "scan") return handleInfoCommand(command.kind, argv, io);
+  return executeScanCommand(command, io);
 }
 
 if (require.main === module) {

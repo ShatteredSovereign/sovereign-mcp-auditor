@@ -14,11 +14,13 @@ import { parseProxyMessage, type ProxyMessage } from "./proxyMessages";
 import { ipcPathFor, isNamedPipe } from "./ipcPath";
 import { createLineReader } from "./lineReader";
 
+/** Handle to a running local IPC server receiving proxy events. */
 export interface IpcServerHandle {
   readonly socketPath: () => string;
   dispose(): void;
 }
 
+/** Extension-host callbacks invoked as proxy events arrive over IPC. */
 export interface ProxyDispatchCallbacks {
   readonly onProxyStarted: (server: string) => void;
   readonly onServerError: (server: string, error: string) => void;
@@ -26,43 +28,41 @@ export interface ProxyDispatchCallbacks {
 }
 
 /** Start the local IPC server that proxy child processes connect to. */
-export function startIpcServer(onProxyMessage: (message: ProxyMessage) => void): IpcServerHandle {
-  let socketPath = ipcPathFor({ platform: process.platform, pid: process.pid, tmpdir: os.tmpdir() });
-  // Clean up any stale socket left by a crashed session (named pipes vanish with their process)
-  if (!isNamedPipe(socketPath) && fs.existsSync(socketPath)) {
-    try { fs.unlinkSync(socketPath); } catch { /* the listen below reports a real conflict */ }
-  }
+function unlinkSocketQuietly(socketPath: string): void {
+  if (isNamedPipe(socketPath) || !fs.existsSync(socketPath)) return;
+  try { fs.unlinkSync(socketPath); } catch { /* ignore */ }
+}
 
-  const server = net.createServer((socket) => {
-    const readLines = createLineReader((line) => {
-      const message = parseProxyMessage(line);
-      if (!message) return;
-      // One bad message must not stop the rest of this chunk from being logged.
-      try {
-        onProxyMessage(message);
-      } catch (err) {
-        console.error("[sovereign-mcp-auditor] could not log a proxy message:", err);
-      }
-    });
-    socket.on("data", readLines);
-    socket.on("error", () => { /* Client disconnected unexpectedly */ });
-  });
-
-  server.listen(socketPath, () => { /* IPC server ready */ });
-  server.on("error", (err) => {
-    if ((err as NodeJS.ErrnoException).code === "EADDRINUSE") {
-      socketPath = ipcPathFor({ platform: process.platform, pid: process.pid, tmpdir: os.tmpdir() });
-      server.listen(socketPath);
+function attachIpcSocket(socket: net.Socket, onProxyMessage: (message: ProxyMessage) => void, onError?: (err: unknown) => void): void {
+  const readLines = createLineReader((line) => {
+    const message = parseProxyMessage(line);
+    if (!message) return;
+    try {
+      onProxyMessage(message);
+    } catch (err) {
+      onError?.(err);
     }
   });
+  socket.on("data", readLines);
+  socket.on("error", () => undefined);
+}
 
+/** Start the local IPC server that proxy child processes connect to. */
+export function startIpcServer(onProxyMessage: (message: ProxyMessage) => void, onError?: (err: unknown) => void): IpcServerHandle {
+  let socketPath = ipcPathFor({ platform: process.platform, pid: process.pid, tmpdir: os.tmpdir() });
+  unlinkSocketQuietly(socketPath);
+  const server = net.createServer((socket) => attachIpcSocket(socket, onProxyMessage, onError));
+  server.listen(socketPath, () => undefined);
+  server.on("error", (err) => {
+    if ((err as NodeJS.ErrnoException).code !== "EADDRINUSE") return;
+    socketPath = ipcPathFor({ platform: process.platform, pid: process.pid, tmpdir: os.tmpdir() });
+    server.listen(socketPath);
+  });
   return {
     socketPath: () => socketPath,
     dispose: () => {
       server.close();
-      if (!isNamedPipe(socketPath)) {
-        try { fs.unlinkSync(socketPath); } catch { /* already removed */ }
-      }
+      unlinkSocketQuietly(socketPath);
     },
   };
 }

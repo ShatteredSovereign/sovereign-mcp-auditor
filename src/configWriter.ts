@@ -22,7 +22,8 @@
  */
 
 import * as fs from "fs";
-import { readConfigAt, type ConfigProblem, type McpConfig, type McpServerConfig } from "./configFile";
+import { readBoundedUtf8 } from "./boundedRead";
+import { MAX_CONFIG_BYTES, readConfigAt, type ConfigProblem, type McpConfig, type McpServerConfig } from "./configFile";
 import { backupContainsProxyLayer, createBackup, newestMatchingBackup } from "./backupStore";
 import { serverMapsFor } from "./configSources";
 import { hashText, type SessionFile } from "./session";
@@ -75,40 +76,42 @@ function errorText(err: unknown): string {
  * Non-stdio servers (http, sse) are left alone: they cannot be intercepted
  * through stdio.
  */
-export async function rewriteForProxy(
-  config: McpConfig,
-  proxyConfig: ProxyConfig,
-  backupDir: string
-): Promise<RewriteResult> {
-  let backupPath: string | undefined;
-  const hasOriginals = fileNeedsBackup(config.servers);
-  if (hasOriginals) backupPath = newestMatchingBackup(backupDir, config.source, config.filePath);
-  if (hasOriginals && !backupPath) {
-    try {
-      backupPath = createBackup(backupDir, config.source, config.filePath);
-    } catch (err) {
-      return { success: false, error: `Failed to create backup: ${errorText(err)}`, rewrittenServers: [] };
-    }
-  }
-
-  const edits: JsoncEdit[] = [];
-  const rewrittenServers: string[] = [];
-  for (const server of config.servers) {
-    if (server.transport !== "stdio" || !server.command) continue;
-    edits.push({ path: server.path, value: buildProxyEntry(server, proxyConfig) });
-    rewrittenServers.push(server.name);
-  }
-
-  let written: string;
+function ensureBackup(config: McpConfig, backupDir: string): { ok: true; backupPath?: string } | { ok: false; error: string } {
+  if (!fileNeedsBackup(config.servers)) return { ok: true };
+  const existing = newestMatchingBackup(backupDir, config.source, config.filePath);
+  if (existing) return { ok: true, backupPath: existing };
   try {
-    written = writeEdits(config.filePath, config.text, edits);
+    return { ok: true, backupPath: createBackup(backupDir, config.source, config.filePath) };
   } catch (err) {
-    // A failed write may have left the file half written; a file that changed on disk was not touched.
-    if (backupPath && !(err instanceof ChangedOnDiskError)) fs.copyFileSync(backupPath, config.filePath);
+    return { ok: false, error: `Failed to create backup: ${errorText(err)}` };
+  }
+}
+
+function collectProxyEdits(servers: readonly McpServerConfig[], proxyConfig: ProxyConfig): { edits: JsoncEdit[]; rewrittenServers: string[] } {
+  const stdio = servers.filter((s) => s.transport === "stdio" && Boolean(s.command));
+  return {
+    edits: stdio.map((s) => ({ path: s.path, value: buildProxyEntry(s, proxyConfig) })),
+    rewrittenServers: stdio.map((s) => s.name),
+  };
+}
+
+/** Rewrite stdio servers in a discovered MCP config file to run through the auditor proxy. */
+export async function rewriteForProxy(config: McpConfig, proxyConfig: ProxyConfig, backupDir: string): Promise<RewriteResult> {
+  const backup = ensureBackup(config, backupDir);
+  if (!backup.ok) return { success: false, error: backup.error, rewrittenServers: [] };
+  const { edits, rewrittenServers } = collectProxyEdits(config.servers, proxyConfig);
+  try {
+    const written = writeEdits(config.filePath, config.text, edits);
+    return {
+      success: true,
+      ...(backup.backupPath !== undefined ? { backupPath: backup.backupPath } : {}),
+      writtenHash: hashText(written),
+      rewrittenServers,
+    };
+  } catch (err) {
+    if (backup.backupPath && !(err instanceof ChangedOnDiskError)) fs.copyFileSync(backup.backupPath, config.filePath);
     return { success: false, error: `Failed to write config: ${errorText(err)}`, rewrittenServers: [] };
   }
-
-  return { success: true, ...(backupPath !== undefined ? { backupPath } : {}), writtenHash: hashText(written), rewrittenServers };
 }
 
 /**
@@ -199,7 +202,7 @@ function buildProxyEntry(server: McpServerConfig, proxyConfig: ProxyConfig): Rec
  * since it was read, and that change must not be overwritten.
  */
 function writeEdits(filePath: string, expectedText: string, edits: readonly JsoncEdit[]): string {
-  if (fs.readFileSync(filePath, "utf-8") !== expectedText) throw new ChangedOnDiskError(filePath);
+  if (readBoundedUtf8(filePath, MAX_CONFIG_BYTES) !== expectedText) throw new ChangedOnDiskError(filePath);
   if (edits.length === 0) return expectedText;
   const text = applyEdits(expectedText, edits);
   fs.writeFileSync(filePath, text, "utf-8");

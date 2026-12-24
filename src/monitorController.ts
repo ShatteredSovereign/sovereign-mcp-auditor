@@ -20,6 +20,7 @@ import { locateProxyScript } from "./proxyLocator";
 export const STATE_MONITORING = "monitoring";
 const STATE_CONFIRMED = "confirmedFiles";
 
+/** Callbacks supplied by the extension host to react to monitor state changes. */
 export interface MonitorCallbacks {
   readonly getIpcSocketPath: () => string;
   readonly onMonitoringStateChanged: () => void;
@@ -29,6 +30,7 @@ export interface MonitorCallbacks {
   readonly onAuditCompleted?: () => void;
 }
 
+/** Coordinates MCP config wrapping, session recovery, static analysis, and egress monitoring. */
 export class MonitorController {
   private readonly backupDir: string;
   private readonly sessionsDir: string;
@@ -256,16 +258,7 @@ export class MonitorController {
       void this.runStaticAnalysis(configs);
     }
     if (settings.get<boolean>("egressMonitorEnabled", true)) {
-      startEgressMonitoring((event) => {
-        vscode.window.showWarningMessage(
-          `⚠️ MCP Auditor: ${event.serverName}${event.viaChild ? ` (child process ${event.pid})` : ""} connected to external address ${event.remoteAddress}:${event.remotePort}`,
-          "View Details"
-        ).then((choice) => {
-          if (choice === "View Details") {
-            vscode.commands.executeCommand("sovereign-mcp-auditor.panel.focus");
-          }
-        });
-      });
+      startEgressMonitoring((event) => notifyEgressEvent(event));
     }
   }
 
@@ -275,13 +268,17 @@ export class MonitorController {
     const scanner = createSourceScanner();
     try {
       for (const config of configs) {
-        for (const server of config.servers) {
-          if (server.transport !== "stdio" || !server.command) continue;
-          this.reportStaticAnalysis(server.name, await auditServer(server, config.scope, context, scanner));
-        }
+        await this.scanConfigServers(config, context, scanner);
       }
     } finally {
       await scanner.close();
+    }
+  }
+
+  private async scanConfigServers(config: McpConfig, context: { workspaceRoot?: string; platform: NodeJS.Platform }, scanner: ReturnType<typeof createSourceScanner>): Promise<void> {
+    for (const server of config.servers) {
+      if (server.transport !== "stdio" || !server.command) continue;
+      this.reportStaticAnalysis(server.name, await auditServer(server, config.scope, context, scanner));
     }
   }
 
@@ -341,4 +338,12 @@ function reportConfigProblems(): void {
   void vscode.window.showWarningMessage(
     `Sovereign MCP Auditor: skipped ${problems.length} MCP config file(s) it could not read, and left them unchanged: ${list}`
   );
+}
+
+function notifyEgressEvent(event: { serverName: string; viaChild?: boolean; pid: number; remoteAddress: string; remotePort: number }): void {
+  const child = event.viaChild ? ` (child process ${event.pid})` : "";
+  const msg = `⚠️ MCP Auditor: ${event.serverName}${child} connected to external address ${event.remoteAddress}:${event.remotePort}`;
+  void vscode.window.showWarningMessage(msg, "View Details").then((choice) => {
+    if (choice === "View Details") void vscode.commands.executeCommand("sovereign-mcp-auditor.panel.focus");
+  });
 }

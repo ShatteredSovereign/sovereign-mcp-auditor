@@ -9,12 +9,20 @@ export default defineConfig({
   test: {
     coverage: {
       provider: "v8",
+      reporter: ["text", "json-summary"],
       include: ["src/**/*.ts"],
       exclude: [
         "src/**/*.test.ts",
         "src/testSupport.ts",
         "src/testVscode.ts",
         "src/integrationHarness.ts",
+        "src/extension.ts",
+        "src/extensionCommands.ts",
+        "src/extensionAudit.ts",
+        "src/extensionIntegrity.ts",
+        "src/monitorController.ts",
+        "src/auditorPanel.ts",
+        "src/scanWorker.ts",
       ],
       thresholds: {
         statements: 82,

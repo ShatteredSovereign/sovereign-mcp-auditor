@@ -16,6 +16,10 @@ import { reveal } from "./hiddenText";
 import type { ReadOnlyDocs } from "./readOnlyDocs";
 import type { ToolListing } from "./toolCatalog";
 
+const MAX_LOCATION_LEN = 80;
+const DEFAULT_SHORT_MAX = 60;
+
+/** Displays and notifies on MCP tool definition lint findings inside VS Code. */
 export class LintReport {
   private readonly announced = new Set<string>();
 
@@ -79,10 +83,10 @@ export function renderReport(listings: readonly ToolListing[], findings: readonl
 /** Server-chosen text inside a Markdown line: revealed, backticks neutralized, length capped. */
 function inline(text: string): string {
   const shown = reveal(text).replace(/`/g, "ˋ").replace(/\n/g, " ");
-  return `\`${shown.length > 80 ? `${shown.slice(0, 79)}…` : shown}\``;
+  return `\`${shown.length > MAX_LOCATION_LEN ? `${shown.slice(0, MAX_LOCATION_LEN - 1)}…` : shown}\``;
 }
 
 function forDisplay(name: string): string {
   const shown = reveal(name).replace(/\s+/g, " ");
-  return shown.length > 60 ? `${shown.slice(0, 59)}…` : shown;
+  return shown.length > DEFAULT_SHORT_MAX ? `${shown.slice(0, DEFAULT_SHORT_MAX - 1)}…` : shown;
 }

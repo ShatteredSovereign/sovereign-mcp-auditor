@@ -31,6 +31,7 @@ export type ArgumentFindingKind =
   | "credential-field"
   | "mcp-config";
 
+/** A credential-like value detected inside a tool call's arguments. */
 export interface ArgumentFinding {
   /** Where in the arguments, e.g. `config.headers.Authorization`. */
   readonly path: string;
@@ -72,70 +73,93 @@ const PLACEHOLDER = /^(?:\*+|x+|\.+|<[^>]*>|\$\{[^}]*\}|\$[A-Z_][A-Z0-9_]*|chang
 /** A pasted MCP client config (its `env` blocks usually hold tokens). */
 const MCP_CONFIG = /"mcpServers"\s*:/;
 
+interface ArgStackItem {
+  value: unknown;
+  path: string;
+  key?: string;
+}
+
+interface ArgScanState {
+  findings: ArgumentFinding[];
+  seen: Set<string>;
+  budget: number;
+  stack: ArgStackItem[];
+  visited: WeakSet<object>;
+}
+
+function recordArgFinding(state: ArgScanState, hit: { path: string; kind: ArgumentFindingKind; label: string; value: string }): void {
+  const key = `${hit.kind}\u0000${hit.path}`;
+  if (state.seen.has(key)) return;
+  state.seen.add(key);
+  state.findings.push({ path: hit.path, kind: hit.kind, label: hit.label, redacted: redact(hit.kind, hit.value) });
+}
+
+function scanStringArg(state: ArgScanState, value: string, path: string, key?: string): void {
+  const text = value.length > state.budget ? value.slice(0, state.budget) : value;
+  state.budget -= text.length;
+  const before = state.findings.length;
+  scanText(text, path, (p, kind, label, v) => recordArgFinding(state, { path: p, kind, label, value: v }));
+  if (state.findings.length === before && key !== undefined && CREDENTIAL_KEY.test(key) && isCredentialValue(text)) {
+    recordArgFinding(state, { path, kind: "credential-field", label: `a value under "${key}"`, value: text });
+  }
+}
+
+function enqueueRecordKeys(state: ArgScanState, record: Record<string, unknown>, path: string): void {
+  const entries = Object.keys(record);
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const k = entries[i];
+    if (k === undefined) continue;
+    state.budget -= k.length;
+    const childPath = path ? `${path}.${k}` : k;
+    if (k === "mcpServers") recordArgFinding(state, { path: childPath, kind: "mcp-config", label: "a pasted MCP client config", value: k });
+    state.stack.push({ value: record[k], path: childPath, key: k });
+  }
+}
+
+function enqueueObjectChildren(state: ArgScanState, value: object, path: string): void {
+  if (state.visited.has(value)) return;
+  state.visited.add(value);
+  if (Array.isArray(value)) {
+    for (let i = value.length - 1; i >= 0; i--) state.stack.push({ value: value[i], path: `${path}[${i}]` });
+    return;
+  }
+  enqueueRecordKeys(state, value as Record<string, unknown>, path);
+}
+
 /** Scan `args` (the `arguments` of a `tools/call`). One finding per kind per path. */
 export function scanArguments(args: unknown): ArgumentFinding[] {
-  const findings: ArgumentFinding[] = [];
-  const seen = new Set<string>();
-  const add = (path: string, kind: ArgumentFindingKind, label: string, value: string) => {
-    const key = `${kind}\u0000${path}`;
-    if (seen.has(key)) return;
-    seen.add(key);
-    findings.push({ path, kind, label, redacted: redact(kind, value) });
+  const state: ArgScanState = {
+    findings: [],
+    seen: new Set<string>(),
+    budget: MAX_SCANNED_CHARS,
+    stack: [{ value: args, path: "" }],
+    visited: new WeakSet<object>(),
   };
-
-  let budget = MAX_SCANNED_CHARS;
-  // Iterative walk: nesting depth is chosen by whoever wrote the arguments.
-  const stack: Array<{ value: unknown; path: string; key?: string }> = [{ value: args, path: "" }];
-  const visited = new WeakSet<object>();
-  while (stack.length > 0 && budget > 0) {
-    const { value, path, key } = stack.pop()!;
-    if (typeof value === "string") {
-      const text = value.length > budget ? value.slice(0, budget) : value;
-      budget -= text.length;
-      const before = findings.length;
-      scanText(text, path, add);
-      // A value under a credential-like key, unless it was already named by its format.
-      if (findings.length === before && key !== undefined && CREDENTIAL_KEY.test(key) && isCredentialValue(text)) add(path, "credential-field", `a value under "${key}"`, text);
-      continue;
-    }
-    if (value === null || typeof value !== "object" || visited.has(value)) continue;
-    visited.add(value);
-    if (Array.isArray(value)) {
-      for (let i = value.length - 1; i >= 0; i--) stack.push({ value: value[i], path: `${path}[${i}]` });
-      continue;
-    }
-    const entries = Object.keys(value);
-    for (let i = entries.length - 1; i >= 0; i--) {
-      const k = entries[i];
-      if (k === undefined) continue;
-      budget -= k.length;
-      const childPath = path ? `${path}.${k}` : k;
-      if (k === "mcpServers") add(childPath, "mcp-config", "a pasted MCP client config", k);
-      stack.push({ value: (value as Record<string, unknown>)[k], path: childPath, key: k });
-    }
+  while (state.stack.length > 0 && state.budget > 0) {
+    const item = state.stack.pop();
+    if (!item) break;
+    if (typeof item.value === "string") scanStringArg(state, item.value, item.path, item.key);
+    else if (item.value !== null && typeof item.value === "object") enqueueObjectChildren(state, item.value, item.path);
   }
-  return findings;
+  return state.findings;
 }
 
 type Add = (path: string, kind: ArgumentFindingKind, label: string, value: string) => void;
+
+function matchTokenRule(token: string, where: string, add: Add): void {
+  if (token.length < 16 || token.length > MAX_TOKEN) return;
+  const hit = TOKEN_RULES.find((rule) => rule.pattern.test(token));
+  if (hit) add(where, hit.kind, hit.label, token);
+}
 
 function scanText(text: string, path: string, add: Add): void {
   const where = path || "(arguments)";
   const pem = PRIVATE_KEY.exec(text);
   if (pem) add(where, "private-key", "a private key", pem[0]);
   const url = URL_WITH_PASSWORD.exec(text);
-  if (url && url[1] !== undefined) add(where, "url-with-password", "a URL with a password", url[1]);
+  if (url?.[1] !== undefined) add(where, "url-with-password", "a URL with a password", url[1]);
   if (MCP_CONFIG.test(text)) add(where, "mcp-config", "a pasted MCP client config", "mcpServers");
-  // A `.env` paste or a header line: `GITHUB_TOKEN=...`, `Authorization: Bearer ...`.
-  for (const token of text.split(TOKEN_SPLIT)) {
-    if (token.length < 16 || token.length > MAX_TOKEN) continue;
-    for (const rule of TOKEN_RULES) {
-      if (rule.pattern.test(token)) {
-        add(where, rule.kind, rule.label, token);
-        break;
-      }
-    }
-  }
+  for (const token of text.split(TOKEN_SPLIT)) matchTokenRule(token, where, add);
 }
 
 function isCredentialValue(value: string): boolean {

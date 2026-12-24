@@ -64,17 +64,13 @@ export const FORBIDDEN_RULES: readonly ForbiddenRule[] = [
  * @param files paths relative to the extension root, as printed by `vsce ls`
  * @returns one human-readable problem per violation; empty when the package is fine
  */
+function forbiddenPackageHits(file: string): string[] {
+  return FORBIDDEN_RULES.filter((r) => r.pattern.test(file)).map((r) => `forbidden file: ${file} (${r.reason})`);
+}
+
+/** Validate the VSIX package file list against extension packaging rules. */
 export function checkPackageFiles(files: readonly string[]): string[] {
   const normalized = files.map((f) => f.trim().replace(/\\/g, "/").replace(/^extension\//, "")).filter(Boolean);
-  const problems: string[] = [];
-
-  for (const required of REQUIRED_FILES) {
-    if (!normalized.includes(required)) problems.push(`missing required file: ${required}`);
-  }
-  for (const file of normalized) {
-    for (const rule of FORBIDDEN_RULES) {
-      if (rule.pattern.test(file)) problems.push(`forbidden file: ${file} (${rule.reason})`);
-    }
-  }
-  return problems;
+  const missing = REQUIRED_FILES.filter((req) => !normalized.includes(req)).map((req) => `missing required file: ${req}`);
+  return [...missing, ...normalized.flatMap(forbiddenPackageHits)];
 }

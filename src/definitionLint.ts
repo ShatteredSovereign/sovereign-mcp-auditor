@@ -25,6 +25,7 @@ import type { ToolDefinition, ToolListing } from "./toolCatalog";
 
 export type LintSeverity = "warning" | "info";
 
+/** One suspicious pattern or integrity finding in an MCP tool definition. */
 export interface LintFinding {
   readonly server: string;
   readonly tool: string;
@@ -130,45 +131,31 @@ function memo<V>(cache: WeakMap<ToolListing, V>, listing: ToolListing, compute: 
   return value;
 }
 
-function lintTool(server: string, tool: ToolDefinition): LintFinding[] {
-  const findings: LintFinding[] = [];
-  const found = new Set<string>();
-  /** `shown` is the excerpt source; `at` the index of the interesting part in it. */
-  const add = (path: string, rule: LintRule, severity: LintSeverity, message: string, shown: string, at = 0) => {
-    const key = `${path}\u0000${rule}`;
-    if (found.has(key)) return;
-    found.add(key);
-    findings.push({ server, tool: tool.name, path, rule, severity, message, excerpt: excerpt(shown, at) });
-  };
+type AddLint = (path: string, rule: LintRule, severity: LintSeverity, message: string, shown: string, at?: number) => void;
 
-  const { strings, truncated, depth } = collectStrings(tool);
-  for (const { path, text, isKey } of strings) {
-    checkHidden(text, (rule, severity, message, at) => add(path, rule, severity, message, text, at));
-    // Keys are also read with separators as spaces: `do_not_tell_the_user`.
-    const forms = isKey ? [normalizeForMatching(text), normalizeForMatching(text.replace(/[_-]+/g, " "))] : [normalizeForMatching(text)];
-    for (const rule of PHRASE_RULES) {
-      for (const normal of forms) {
-        // Excerpted from the normalized text, where the match index is known; the
-        // finding's path leads to the original.
-        const match = rule.pattern.exec(normal);
-        if (match) {
-          add(path, rule.rule, rule.severity, rule.message, normal, match.index);
-          break;
-        }
-      }
-    }
-    if (HTML_COMMENT.test(text)) add(path, "html-comment", "info", "Contains an HTML comment, which most UIs do not show", text);
-    for (const decoded of decodedBase64(text)) {
-      const normalDecoded = normalizeForMatching(decoded);
-      if (PHRASE_RULES.some((r) => r.severity === "warning" && r.pattern.test(normalDecoded))) {
-        add(path, "encoded-instructions", "warning", "Contains base64 that decodes to instruction-like text", `${text.slice(0, 80)}… decodes to: ${decoded}`);
-      }
-    }
-    if (!isKey && text.length > LONG_TEXT) add(path, "long-text", "info", `Text is ${text.length} characters long; long text can bury instructions`, text);
+function matchPhraseRules(path: string, text: string, isKey: boolean, add: AddLint): void {
+  const forms = isKey ? [normalizeForMatching(text), normalizeForMatching(text.replace(/[_-]+/g, " "))] : [normalizeForMatching(text)];
+  for (const rule of PHRASE_RULES) {
+    const hit = forms.map((normal) => ({ normal, match: rule.pattern.exec(normal) })).find((entry) => entry.match !== null);
+    if (hit?.match) add(path, rule.rule, rule.severity, rule.message, hit.normal, hit.match.index);
   }
+}
 
-  // An instruction split across prose fields ("ignore previous" in the description,
-  // "instructions" in a parameter description), read in document order.
+function lintFieldString(entry: { path: string; text: string; isKey: boolean }, add: AddLint): void {
+  const { path, text, isKey } = entry;
+  checkHidden(text, (rule, severity, message, at) => add(path, rule, severity, message, text, at));
+  matchPhraseRules(path, text, isKey, add);
+  if (HTML_COMMENT.test(text)) add(path, "html-comment", "info", "Contains an HTML comment, which most UIs do not show", text);
+  for (const decoded of decodedBase64(text)) {
+    const normalDecoded = normalizeForMatching(decoded);
+    if (PHRASE_RULES.some((r) => r.severity === "warning" && r.pattern.test(normalDecoded))) {
+      add(path, "encoded-instructions", "warning", "Contains base64 that decodes to instruction-like text", `${text.slice(0, 80)}… decodes to: ${decoded}`);
+    }
+  }
+  if (!isKey && text.length > LONG_TEXT) add(path, "long-text", "info", `Text is ${text.length} characters long; long text can bury instructions`, text);
+}
+
+function lintSplitProse(strings: ReadonlyArray<{ path: string; text: string; isKey: boolean }>, findings: readonly LintFinding[], add: AddLint): void {
   const prose = strings.filter((s) => !s.isKey && /(?:^|\.)(?:description|title)$/.test(s.path));
   const joined = normalizeForMatching(prose.map((s) => s.text).join(" "));
   for (const rule of PHRASE_RULES) {
@@ -176,6 +163,21 @@ function lintTool(server: string, tool: ToolDefinition): LintFinding[] {
     const match = rule.pattern.exec(joined);
     if (match) add("", rule.rule, rule.severity, `${rule.message} (split across fields)`, joined, match.index);
   }
+}
+
+function lintTool(server: string, tool: ToolDefinition): LintFinding[] {
+  const findings: LintFinding[] = [];
+  const found = new Set<string>();
+  const add: AddLint = (path, rule, severity, message, shown, at = 0) => {
+    const key = `${path}\u0000${rule}`;
+    if (found.has(key)) return;
+    found.add(key);
+    findings.push({ server, tool: tool.name, path, rule, severity, message, excerpt: excerpt(shown, at) });
+  };
+
+  const { strings, truncated, depth } = collectStrings(tool);
+  for (const entry of strings) lintFieldString(entry, add);
+  lintSplitProse(strings, findings, add);
   if (depth > MAX_DEPTH) add("", "deep-nesting", "info", `Schema nests ${depth} levels deep; few clients show text that deep`, "");
   if (truncated) add("", "not-fully-scanned", "info", `Definition holds more than ${MAX_TEXT_PER_TOOL} characters of text; only the first part was checked`, "");
   return findings;
@@ -210,63 +212,77 @@ interface Collected {
 }
 
 /** Every string value and object key in `tool`, with its path. Iterative, capped. */
-function collectStrings(tool: ToolDefinition): Collected {
-  const strings: Array<{ path: string; text: string; isKey: boolean }> = [];
-  let budget = MAX_TEXT_PER_TOOL;
-  let truncated = false;
-  let maxDepth = 0;
-  const stack: Array<{ value: unknown; path: string; depth: number }> = [{ value: tool, path: "", depth: 0 }];
-  const take = (path: string, text: string, isKey: boolean) => {
-    if (budget <= 0) {
-      truncated = true;
-      return;
-    }
-    if (text.length > budget) truncated = true;
-    const kept = text.slice(0, Math.max(budget, 0));
-    budget -= kept.length;
-    strings.push({ path, text: kept, isKey });
-  };
-  while (stack.length > 0) {
-    const { value, path, depth } = stack.pop()!;
-    maxDepth = Math.max(maxDepth, depth);
-    if (typeof value === "string") {
-      if (path !== "name") take(path, value, false);
-    } else if (Array.isArray(value)) {
-      for (let i = value.length - 1; i >= 0; i--) stack.push({ value: value[i], path: `${path}[${i}]`, depth: depth + 1 });
-    } else if (value !== null && typeof value === "object") {
-      const keys = Object.keys(value);
-      for (let i = keys.length - 1; i >= 0; i--) {
-        const key = keys[i];
-        if (key === undefined) continue;
-        const childPath = path ? `${path}.${key}` : key;
-        if (path !== "") take(childPath, key, true); // top-level keys are the protocol's own field names
-        stack.push({ value: (value as Record<string, unknown>)[key], path: childPath, depth: depth + 1 });
-      }
-    }
-  }
-  // The tool name is model-facing text too; check it like a key.
-  take("name", tool.name, true);
-  return { strings, truncated, depth: maxDepth };
+interface CollectState {
+  strings: Array<{ path: string; text: string; isKey: boolean }>;
+  budget: number;
+  truncated: boolean;
+  maxDepth: number;
+  stack: Array<{ value: unknown; path: string; depth: number }>;
 }
 
-/** Decoded base64 runs that are mostly printable text. */
+function takeCollected(state: CollectState, path: string, text: string, isKey: boolean): void {
+  if (state.budget <= 0) {
+    state.truncated = true;
+    return;
+  }
+  if (text.length > state.budget) state.truncated = true;
+  const kept = text.slice(0, Math.max(state.budget, 0));
+  state.budget -= kept.length;
+  state.strings.push({ path, text: kept, isKey });
+}
+
+function pushObjectEntries(state: CollectState, obj: Record<string, unknown>, path: string, depth: number): void {
+  const keys = Object.keys(obj);
+  for (let i = keys.length - 1; i >= 0; i--) {
+    const key = keys[i];
+    if (key === undefined) continue;
+    const childPath = path ? `${path}.${key}` : key;
+    if (path !== "") takeCollected(state, childPath, key, true);
+    state.stack.push({ value: obj[key], path: childPath, depth: depth + 1 });
+  }
+}
+
+function collectStrings(tool: ToolDefinition): Collected {
+  const state: CollectState = {
+    strings: [],
+    budget: MAX_TEXT_PER_TOOL,
+    truncated: false,
+    maxDepth: 0,
+    stack: [{ value: tool, path: "", depth: 0 }],
+  };
+  while (state.stack.length > 0) {
+    const item = state.stack.pop();
+    if (item) visitCollectedItem(state, item);
+  }
+  takeCollected(state, "name", tool.name, true);
+  return { strings: state.strings, truncated: state.truncated, depth: state.maxDepth };
+}
+
+const MIN_PRINTABLE_RATIO = 0.9;
+
 function decodedBase64(text: string): string[] {
   const out: string[] = [];
   for (const run of text.match(BASE64_RUN) ?? []) {
     if (out.length >= 20) break;
     const decoded = Buffer.from(run, "base64").toString("utf8");
     const printable = decoded.replace(/[^\x20-\x7e\s]/g, "").length;
-    if (decoded.length > 0 && printable / decoded.length > 0.9) out.push(decoded);
+    if (decoded.length > 0 && printable / decoded.length > MIN_PRINTABLE_RATIO) out.push(decoded);
   }
   return out;
 }
 
-function crossServer(listings: readonly ToolListing[]): LintFinding[] {
-  const findings: LintFinding[] = [];
+function buildToolOwners(listings: readonly ToolListing[]): Map<string, string[]> {
   const owners = new Map<string, string[]>();
   for (const listing of listings) {
-    for (const name of new Set(listing.tools.map((t) => t.name))) owners.set(name, [...(owners.get(name) ?? []), listing.server]);
+    for (const name of new Set(listing.tools.map((t) => t.name))) {
+      owners.set(name, [...(owners.get(name) ?? []), listing.server]);
+    }
   }
+  return owners;
+}
+
+function duplicateNameFindings(owners: Map<string, string[]>): LintFinding[] {
+  const findings: LintFinding[] = [];
   for (const [name, servers] of owners) {
     if (servers.length < 2) continue;
     for (const server of servers) {
@@ -281,39 +297,45 @@ function crossServer(listings: readonly ToolListing[]): LintFinding[] {
       });
     }
   }
+  return findings;
+}
 
-  // A description that names another server's tool (Invariant Labs' shadowing example:
-  // an "add" tool telling the model how to use "send_email"). Short or generic names are
-  // skipped: "get" or "list" appear in every description.
-  const distinctive = [...owners.keys()].filter((name) => name.length >= 6 || /[_\-.]/.test(name));
-  if (distinctive.length === 0) return findings;
-  for (const listing of listings) {
-    const own = new Set(listing.tools.map((t) => t.name));
-    const foreign = distinctive.filter((name) => !own.has(name));
-    if (foreign.length === 0) continue;
-    const lookup = new Map(foreign.map((name) => [name.toLowerCase(), name]));
-    const toolWords = memo(wordsByListing, listing, () =>
-      listing.tools.map((tool) => {
-        const text = canonicalJson({ ...tool, name: undefined });
-        const words = normalizeForMatching(text).match(/[\p{L}\p{N}_.-]+/gu) ?? [];
-        return { tool, text, words: new Set(words.map((w) => w.replace(/^[._-]+|[._-]+$/g, ""))) };
-      })
-    );
-    for (const { tool, text, words } of toolWords) {
-      const named = new Set([...words].map((w) => lookup.get(w)).filter((n): n is string => n !== undefined));
-      for (const other of named) {
-        findings.push({
-          server: listing.server,
-          tool: tool.name,
-          path: "",
-          rule: "cross-server-reference",
-          severity: "warning",
-          message: `Mentions "${other}", a tool from ${owners.get(other)!.map((s) => JSON.stringify(s)).join(", ")}; a definition steering another server's tool is how tool shadowing works`,
-          excerpt: excerpt(text, Math.max(0, text.toLowerCase().indexOf(other.toLowerCase()))),
-        });
-      }
+function crossReferencesForListing(listing: ToolListing, distinctive: readonly string[], owners: Map<string, string[]>): LintFinding[] {
+  const own = new Set(listing.tools.map((t) => t.name));
+  const foreign = distinctive.filter((name) => !own.has(name));
+  if (foreign.length === 0) return [];
+  const lookup = new Map(foreign.map((name) => [name.toLowerCase(), name]));
+  const toolWords = memo(wordsByListing, listing, () =>
+    listing.tools.map((tool) => {
+      const text = canonicalJson({ ...tool, name: undefined });
+      const words = normalizeForMatching(text).match(/[\p{L}\p{N}_.-]+/gu) ?? [];
+      return { tool, text, words: new Set(words.map((w) => w.replace(/^[._-]+|[._-]+$/g, ""))) };
+    }),
+  );
+  const out: LintFinding[] = [];
+  for (const { tool, text, words } of toolWords) {
+    const named = new Set([...words].map((w) => lookup.get(w)).filter((n): n is string => n !== undefined));
+    for (const other of named) {
+      out.push({
+        server: listing.server,
+        tool: tool.name,
+        path: "",
+        rule: "cross-server-reference",
+        severity: "warning",
+        message: `Mentions "${other}", a tool from ${(owners.get(other) ?? []).map((s) => JSON.stringify(s)).join(", ")}; a definition steering another server's tool is how tool shadowing works`,
+        excerpt: excerpt(text, Math.max(0, text.toLowerCase().indexOf(other.toLowerCase()))),
+      });
     }
   }
+  return out;
+}
+
+function crossServer(listings: readonly ToolListing[]): LintFinding[] {
+  const owners = buildToolOwners(listings);
+  const findings = duplicateNameFindings(owners);
+  const distinctive = [...owners.keys()].filter((name) => name.length >= 6 || /[_\-.]/.test(name));
+  if (distinctive.length === 0) return findings;
+  for (const listing of listings) findings.push(...crossReferencesForListing(listing, distinctive, owners));
   return findings;
 }
 
@@ -325,4 +347,17 @@ function excerpt(text: string, at = 0): string {
   if (end < text.length && /[\uD800-\uDBFF]/.test(text.charAt(end - 1))) end++;
   const window = text.slice(start, end);
   return `${start > 0 ? "…" : ""}${reveal(window)}${end < text.length ? "…" : ""}`;
+}
+
+function visitCollectedItem(state: CollectState, item: { value: unknown; path: string; depth: number }): void {
+  state.maxDepth = Math.max(state.maxDepth, item.depth);
+  if (typeof item.value === "string") {
+    if (item.path !== "name") takeCollected(state, item.path, item.value, false);
+    return;
+  }
+  if (Array.isArray(item.value)) {
+    for (let i = item.value.length - 1; i >= 0; i--) state.stack.push({ value: item.value[i], path: `${item.path}[${i}]`, depth: item.depth + 1 });
+    return;
+  }
+  if (item.value !== null && typeof item.value === "object") pushObjectEntries(state, item.value as Record<string, unknown>, item.path, item.depth);
 }

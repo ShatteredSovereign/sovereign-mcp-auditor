@@ -3,30 +3,6 @@
  *
  * Classifies the JSON-RPC messages seen on the two halves of one MCP stdio
  * connection and pairs every response with the request it answers.
- *
- * Why this exists: MCP is bidirectional. Besides answering the client, a
- * server can send its own requests (`sampling/createMessage`,
- * `elicitation/create`, `roots/list`) and notifications
- * (`notifications/tools/list_changed`). Each side numbers its requests
- * independently, so a client request and a server request routinely share an
- * id. Up to 0.1.3 the proxy matched any server message carrying an id against
- * the client's pending requests, so a server request with a colliding id was
- * logged as the "response" and the real response was lost.
- *
- * Contract:
- * - `observe(from, message, raw)` accepts anything (objects, batches, junk)
- *   and never throws. `from` is the side that sent the message.
- * - A message with a string `method` and an id is a request; with no id it is
- *   a notification. A message with `result` or `error` and no `method` is a
- *   response to a request the *other* side started. Ids are compared by type
- *   and value (`1` and `"1"` are different ids, as in JSON-RPC).
- * - Every emitted message names its `initiator`: the side that started the
- *   exchange (for a response, the side whose request it answers).
- * - Pending requests are bounded per side. A request that never gets an answer
- *   (or whose answer was too large to log) is eventually forgotten; a
- *   `notifications/cancelled` forgets it immediately.
- * - `raw` is kept only as a display fallback and is cut at MAX_RAW_CHARS; the
- *   parsed `params`/`result` are authoritative.
  */
 
 "use strict";
@@ -35,6 +11,92 @@
 const MAX_PENDING = 10000;
 /** Longest raw text forwarded to the extension per message. */
 const MAX_RAW_CHARS = 64 * 1024;
+const RADIX_BASE36 = 36;
+
+function observeBatch(state, from, items) {
+  for (const item of items) {
+    if (isObject(item)) observeOne(state, from, item, safeStringify(item));
+  }
+}
+
+function observeMessage(state, from, message, raw) {
+  if (from !== "client" && from !== "server") return;
+  if (Array.isArray(message)) {
+    observeBatch(state, from, message);
+    return;
+  }
+  if (isObject(message)) observeOne(state, from, message, raw);
+}
+
+function isResponsePayload(message) {
+  return "result" in message || "error" in message;
+}
+
+function observeOne(state, from, message, raw) {
+  const text = typeof raw === "string" ? clip(raw) : "";
+  const key = idKey(message.id);
+  if (typeof message.method === "string") {
+    if (key !== null) startRequest(state, { from, key, message, text });
+    else notify(state, from, message, text);
+    return;
+  }
+  if (key === null || !isResponsePayload(message)) return;
+  finish(state, { initiator: from === "client" ? "server" : "client", key, message, text });
+}
+
+function startRequest(state, req) {
+  const table = state.pending[req.from];
+  const entryId = state.newEntryId();
+  table.delete(req.key);
+  table.set(req.key, { entryId, method: req.message.method, startTime: state.now() });
+  while (table.size > state.maxPending) table.delete(table.keys().next().value);
+  state.emit({
+    type: "request",
+    initiator: req.from,
+    entryId,
+    server: state.server,
+    method: req.message.method,
+    params: req.message.params,
+    requestRaw: req.text,
+    timestamp: state.now(),
+  });
+}
+
+function notify(state, from, message, text) {
+  if (message.method === "notifications/cancelled") {
+    const cancelled = idKey(isObject(message.params) ? message.params.requestId : undefined);
+    if (cancelled !== null) state.pending[from].delete(cancelled);
+  }
+  state.emit({
+    type: "notification",
+    initiator: from,
+    server: state.server,
+    method: message.method,
+    params: message.params,
+    requestRaw: text,
+    timestamp: state.now(),
+  });
+}
+
+function finish(state, res) {
+  const request = state.pending[res.initiator].get(res.key);
+  if (!request) return;
+  state.pending[res.initiator].delete(res.key);
+  const failed = res.message.error !== undefined && res.message.error !== null;
+  state.emit({
+    type: "response",
+    initiator: res.initiator,
+    entryId: request.entryId,
+    server: state.server,
+    method: request.method,
+    result: res.message.result,
+    error: failed ? res.message.error : undefined,
+    latencyMs: state.now() - request.startTime,
+    responseRaw: res.text,
+    timestamp: state.now(),
+    status: failed ? "error" : "success",
+  });
+}
 
 /**
  * @param {{
@@ -46,98 +108,17 @@ const MAX_RAW_CHARS = 64 * 1024;
  * }} options
  */
 function createRpcRouter(options) {
-  const { server, emit } = options;
-  const now = options.now ?? Date.now;
-  const newEntryId = options.newEntryId ?? defaultEntryId;
-  const maxPending = options.maxPending ?? MAX_PENDING;
-  /** Requests awaiting an answer, by the side that sent them, keyed by {@link idKey}. */
-  const pending = { client: new Map(), server: new Map() };
-
-  function observe(from, message, raw) {
-    if (from !== "client" && from !== "server") return;
-    if (Array.isArray(message)) {
-      // JSON-RPC batch (allowed by MCP 2025-03-26): each element on its own.
-      // Only one level: an array inside a batch is not a message, and
-      // recursing into it would let a deeply nested array exhaust the stack.
-      for (const item of message) if (isObject(item)) observeOne(from, item, safeStringify(item));
-      return;
-    }
-    if (isObject(message)) observeOne(from, message, raw);
-  }
-
-  function observeOne(from, message, raw) {
-    const text = typeof raw === "string" ? clip(raw) : "";
-    const key = idKey(message.id);
-
-    if (typeof message.method === "string") {
-      if (key !== null) startRequest(from, key, message, text);
-      else notify(from, message, text);
-      return;
-    }
-    if (key !== null && ("result" in message || "error" in message)) {
-      finish(from === "client" ? "server" : "client", key, message, text);
-    }
-  }
-
-  function startRequest(from, key, message, text) {
-    const table = pending[from];
-    const entryId = newEntryId();
-    table.delete(key); // a reused id replaces the old request and moves to the newest slot
-    table.set(key, { entryId, method: message.method, startTime: now() });
-    while (table.size > maxPending) table.delete(table.keys().next().value);
-    emit({
-      type: "request",
-      initiator: from,
-      entryId,
-      server,
-      method: message.method,
-      params: message.params,
-      requestRaw: text,
-      timestamp: now(),
-    });
-  }
-
-  function notify(from, message, text) {
-    if (message.method === "notifications/cancelled") {
-      // The sender is cancelling one of its own requests; no answer is owed.
-      const cancelled = idKey(isObject(message.params) ? message.params.requestId : undefined);
-      if (cancelled !== null) pending[from].delete(cancelled);
-    }
-    emit({
-      type: "notification",
-      initiator: from,
-      server,
-      method: message.method,
-      params: message.params,
-      requestRaw: text,
-      timestamp: now(),
-    });
-  }
-
-  function finish(initiator, key, message, text) {
-    const request = pending[initiator].get(key);
-    if (!request) return; // unknown, forgotten or cancelled request: nothing to pair it with
-    pending[initiator].delete(key);
-    const failed = message.error !== undefined && message.error !== null;
-    emit({
-      type: "response",
-      initiator,
-      entryId: request.entryId,
-      server,
-      method: request.method,
-      result: message.result,
-      error: failed ? message.error : undefined,
-      latencyMs: now() - request.startTime,
-      responseRaw: text,
-      timestamp: now(),
-      status: failed ? "error" : "success",
-    });
-  }
-
+  const state = {
+    server: options.server,
+    emit: options.emit,
+    now: options.now ?? Date.now,
+    newEntryId: options.newEntryId ?? defaultEntryId,
+    maxPending: options.maxPending ?? MAX_PENDING,
+    pending: { client: new Map(), server: new Map() },
+  };
   return {
-    observe,
-    /** Requests from either side still waiting for an answer. */
-    pendingCount: () => pending.client.size + pending.server.size,
+    observe: (from, message, raw) => observeMessage(state, from, message, raw),
+    pendingCount: () => state.pending.client.size + state.pending.server.size,
   };
 }
 
@@ -165,7 +146,7 @@ function safeStringify(value) {
 }
 
 function defaultEntryId() {
-  return `mcp-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+  return `mcp-${Date.now()}-${Math.random().toString(RADIX_BASE36).slice(2, 9)}`;
 }
 
 module.exports = { createRpcRouter, MAX_PENDING, MAX_RAW_CHARS };

@@ -10,7 +10,8 @@
  * saw before. The links are plain text; nothing is contacted.
  */
 
-export const REPOSITORY_URL = "https://github.com/ShatteredSovereign/sovereign-mcp-auditor";
+import { REPOSITORY_URL } from "./starPrompt";
+export { REPOSITORY_URL };
 export const ISSUES_URL = REPOSITORY_URL + "/issues";
 
 /** Lines appended to interactive help. */

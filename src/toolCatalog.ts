@@ -35,6 +35,7 @@ export interface ToolListing {
 /** A listing with more tools than this is dropped; protects against a server that pages forever. */
 const MAX_TOOLS_PER_LISTING = 5000;
 
+/** Tracks paginated `tools/list` responses per server to assemble complete tool catalogs. */
 export class ToolCatalog {
   private readonly latest = new Map<string, ToolListing>();
   /** Pages joined so far, per server, for a listing that is not complete yet. */
@@ -45,27 +46,37 @@ export class ToolCatalog {
    * @returns the server's listing when `entry` completes one, otherwise undefined
    */
   observe(entry: McpTrafficEntry): ToolListing | undefined {
-    if (entry.method !== "tools/list" || entry.initiator === "server" || entry.status !== "success") return undefined;
-    if (this.seen.has(entry)) return undefined;
+    if (!this.isEligibleListing(entry)) return undefined;
     this.seen.add(entry);
-
     const result = asRecord(entry.result);
-    const page = Array.isArray(result?.tools) ? result.tools.filter(isToolDefinition) : [];
-    const firstPage = asRecord(entry.params)?.cursor === undefined;
-    const joined = firstPage ? page : this.partial.has(entry.server) ? [...this.partial.get(entry.server)!, ...page] : undefined;
-    if (joined === undefined) return undefined; // a later page whose first page we never saw
+    const joined = this.joinPage(entry.server, result, asRecord(entry.params)?.cursor === undefined);
+    if (joined === undefined) return undefined;
+    return this.finalizePage(entry.server, joined, typeof result?.nextCursor === "string");
+  }
 
+  private isEligibleListing(entry: McpTrafficEntry): boolean {
+    return entry.method === "tools/list" && entry.initiator !== "server" && entry.status === "success" && !this.seen.has(entry);
+  }
+
+  private joinPage(server: string, result: Record<string, unknown> | undefined, firstPage: boolean): ToolDefinition[] | undefined {
+    const page = Array.isArray(result?.tools) ? result.tools.filter(isToolDefinition) : [];
+    if (firstPage) return page;
+    const prev = this.partial.get(server);
+    return prev === undefined ? undefined : [...prev, ...page];
+  }
+
+  private finalizePage(server: string, joined: ToolDefinition[], hasNext: boolean): ToolListing | undefined {
     if (joined.length > MAX_TOOLS_PER_LISTING) {
-      this.partial.delete(entry.server);
+      this.partial.delete(server);
       return undefined;
     }
-    if (typeof result?.nextCursor === "string") {
-      this.partial.set(entry.server, joined);
+    if (hasNext) {
+      this.partial.set(server, joined);
       return undefined;
     }
-    this.partial.delete(entry.server);
-    const listing: ToolListing = { server: entry.server, tools: joined };
-    this.latest.set(entry.server, listing);
+    this.partial.delete(server);
+    const listing: ToolListing = { server, tools: joined };
+    this.latest.set(server, listing);
     return listing;
   }
 
