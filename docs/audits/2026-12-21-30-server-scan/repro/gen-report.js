@@ -4,6 +4,11 @@ const path = require("path");
 
 const OUT_DIR = process.env.OUT_DIR || path.resolve(__dirname, "..");
 const r = JSON.parse(fs.readFileSync(path.join(OUT_DIR, "results.json"), "utf8"));
+// results.json is an index: the per-server records (with every finding) live in the
+// files named by serverParts, so each committed file stays under the 1 MiB scan limit.
+r.servers = r.serverParts.flatMap(
+  (name) => JSON.parse(fs.readFileSync(path.join(OUT_DIR, name), "utf8")).servers,
+);
 const S = r.servers, A = r.aggregate, M = r.meta;
 const sorted = [...S].sort(
   (a, b) =>
@@ -97,7 +102,7 @@ S.filter((s) => s.productionOnly.critical + s.productionOnly.high === 0).forEach
 });
 
 o += "\n## Reproduce\n\n- The scripts are in `repro/`: `units.json` (server list with repo and source path), `run-audit.js` (generates the config, runs the CLI per repo), `classify.js` (adds the test/production split), `gen-results.js` (builds `results.json`), and `gen-report.js` (builds `report.md`). Configure paths via `WORKDIR`, `REPOS_DIR`, `SCANNER_DIR`, `SCANNER_CLI`, and `OUT_DIR` env vars (or use the relative defaults).\n";
-o += "- `results.json` has every finding (severity, category, file, line, snippet, scope) for every server.\n";
+o += "- `results.json` holds the metadata and aggregate totals, and names the `results-servers-*.json` parts in `serverParts`. Together the parts have every finding (severity, category, file, line, snippet, scope) for every server. The records are split across parts so each committed file stays under 1 MiB and repository scanners read all of it.\n";
 
 fs.writeFileSync(path.join(OUT_DIR, "report.md"), o);
 console.log("Wrote report.md:", o.length, "chars");

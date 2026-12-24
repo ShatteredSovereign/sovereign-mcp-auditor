@@ -15,7 +15,6 @@ import { arch, platform, release } from "node:os";
 import { cut, redactText } from "./feedbackRedact";
 import type { RedactOptions } from "./feedbackRedact";
 export { redactText };
-export type { RedactOptions };
 
 const MAX_TITLE_CHARS = 120;
 const DEFAULT_OWNER = "ShatteredSovereign";
