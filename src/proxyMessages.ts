@@ -172,14 +172,14 @@ export function parseProxyMessage(line: string): ProxyMessage | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
   const fields = value as Fields;
 
-  const parser = MESSAGE_PARSERS[typeof fields.type === "string" ? fields.type : ""];
+  const parser = typeof fields.type === "string" ? MESSAGE_PARSERS.get(fields.type) : undefined;
   return parser ? parser(fields) : null;
 }
 
-const MESSAGE_PARSERS: Readonly<Record<string, (fields: Fields) => ProxyMessage | null>> = {
-  request: parseRequest,
-  notification: parseNotification,
-  response: parseResponse,
-  "proxy-started": parseProxyStarted,
-  "server-error": parseServerError,
-};
+const MESSAGE_PARSERS: ReadonlyMap<string, (fields: Fields) => ProxyMessage | null> = new Map<string, (fields: Fields) => ProxyMessage | null>([
+  ["request", parseRequest],
+  ["notification", parseNotification],
+  ["response", parseResponse],
+  ["proxy-started", parseProxyStarted],
+  ["server-error", parseServerError],
+]);
