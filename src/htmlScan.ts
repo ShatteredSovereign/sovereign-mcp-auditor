@@ -29,6 +29,7 @@ const MAX_SRCDOC_DEPTH = 3;
  */
 export type UrlUse = "connect" | "resource" | "frame" | "base" | "navigate";
 
+/** An external URL reference found inside an MCP App HTML bundle. */
 export interface UrlReference {
   readonly origin: string;
   readonly use: UrlUse;
@@ -48,12 +49,14 @@ export type BehaviorRule =
   | "dynamic-code"
   | "reads-storage";
 
+/** A notable runtime behavior (remote script, form submit, redirect, beacon) in an HTML bundle. */
 export interface Behavior {
   readonly rule: BehaviorRule;
   readonly where: string;
   readonly count: number;
 }
 
+/** Summary of URLs, scripts, CSP directives, and behaviors extracted from an HTML bundle. */
 export interface HtmlScan {
   readonly chars: number;
   readonly sha256: string;
@@ -155,21 +158,20 @@ class Facts {
 
 type TagToken = Extract<Token, { type: "tag" }>;
 
-function visitTag(tag: TagToken, facts: Facts): void {
-  const { name, attrs } = tag;
+function visitTagAttrs(name: string, attrs: Map<string, string>, facts: Facts): void {
   for (const [key, value] of attrs) {
     facts.text.push(value);
     if (key.startsWith("on")) {
       facts.counts.eventHandlers++;
       facts.script(value, `<${name} ${key}>`);
-    } else if (key === "style") facts.style(value, `<${name} style>`);
+    } else if (key === "style") {
+      facts.style(value, `<${name} style>`);
+    }
     if (/^\s*javascript:/i.test(value.replace(/[\t\n\r]/g, ""))) facts.script(value, `<${name} ${key}>`);
   }
-  const special = TAG_RULES[name];
-  if (special) {
-    special(tag, facts);
-    return;
-  }
+}
+
+function visitLoadingAttrs(name: string, attrs: Map<string, string>, facts: Facts): void {
   for (const [key, use] of Object.entries(LOADING_ATTRS)) {
     const value = attrs.get(key);
     if (value === undefined) continue;
@@ -177,6 +179,16 @@ function visitTag(tag: TagToken, facts: Facts): void {
     for (const p of parts) facts.url(p, use, `<${name} ${key}>`);
   }
   facts.url(attrs.get("formaction"), "navigate", `<${name} formaction>`);
+}
+
+function visitTag(tag: TagToken, facts: Facts): void {
+  visitTagAttrs(tag.name, tag.attrs, facts);
+  const special = TAG_RULES[tag.name];
+  if (special) {
+    special(tag, facts);
+    return;
+  }
+  visitLoadingAttrs(tag.name, tag.attrs, facts);
 }
 
 /** Tags whose URLs mean something other than "load this resource". */
@@ -248,7 +260,6 @@ function linkTag({ name, attrs }: TagToken, f: Facts): void {
   f.behavior("beacon", `<${name} ping>`);
 }
 
-
 /** `scheme://host[:port]` for absolute and protocol-relative http(s)/ws(s) URLs; undefined for anything local. */
 export function originOf(raw: string): string | undefined {
   // Browsers drop tabs and newlines inside URLs and read `\\host` like `//host`.
@@ -270,11 +281,33 @@ type Token =
   | { type: "comment"; text: string }
   | { type: "tag"; name: string; attrs: Map<string, string>; body?: string };
 
-/**
- * Forward-only HTML tokenizer: start tags with their attributes, text,
- * comments, and the body of raw-text elements (script, style, ...). End tags
- * are skipped. Every iteration advances `i`, so it is linear and always ends.
- */
+/** Forward-only HTML tokenizer yielding tags, comments, and text runs. */
+function nextMarkupStep(html: string, lower: string, lt: number): { tokens: Token[]; next: number } {
+  if (html.startsWith("<!--", lt)) {
+    const end = html.indexOf("-->", lt + 4);
+    return {
+      tokens: [{ type: "comment", text: html.slice(lt + 4, end < 0 ? html.length : end) }],
+      next: end < 0 ? html.length : end + 3,
+    };
+  }
+  const after = html[lt + 1] ?? "";
+  if (after === "!" || after === "?" || after === "/") {
+    const end = html.indexOf(">", lt + 1);
+    return { tokens: [], next: end < 0 ? html.length : end + 1 };
+  }
+  if (!/[a-zA-Z]/.test(after)) return { tokens: [{ type: "text", text: "<" }], next: lt + 1 };
+  const tag = readTag(html, lt + 1);
+  if (!RAW_TEXT.has(tag.name) || tag.selfClosing) {
+    return { tokens: [{ type: "tag", name: tag.name, attrs: tag.attrs }], next: tag.end };
+  }
+  const close = lower.indexOf(`</${tag.name}`, tag.end);
+  const bodyEnd = close < 0 ? html.length : close;
+  const body = html.slice(tag.end, bodyEnd);
+  const tokens: Token[] = [{ type: "tag", name: tag.name, attrs: tag.attrs, body }];
+  if (tag.name === "textarea" || tag.name === "title") tokens.push({ type: "text", text: body });
+  return { tokens, next: bodyEnd };
+}
+
 function* tokenize(html: string): Generator<Token> {
   const lower = html.toLowerCase();
   let i = 0;
@@ -285,35 +318,9 @@ function* tokenize(html: string): Generator<Token> {
       return;
     }
     if (lt > i) yield { type: "text", text: html.slice(i, lt) };
-    if (html.startsWith("<!--", lt)) {
-      const end = html.indexOf("-->", lt + 4);
-      yield { type: "comment", text: html.slice(lt + 4, end < 0 ? html.length : end) };
-      i = end < 0 ? html.length : end + 3;
-      continue;
-    }
-    if (html[lt + 1] === "!" || html[lt + 1] === "?" || html[lt + 1] === "/") {
-      // Doctype, processing instruction or end tag: skip to the next '>'.
-      const end = html.indexOf(">", lt + 1);
-      i = end < 0 ? html.length : end + 1;
-      continue;
-    }
-    if (!/[a-zA-Z]/.test(html[lt + 1] ?? "")) {
-      yield { type: "text", text: "<" };
-      i = lt + 1;
-      continue;
-    }
-    const tag = readTag(html, lt + 1);
-    i = tag.end;
-    if (RAW_TEXT.has(tag.name) && !tag.selfClosing) {
-      const close = lower.indexOf(`</${tag.name}`, i);
-      const bodyEnd = close < 0 ? html.length : close;
-      const body = html.slice(i, bodyEnd);
-      yield { type: "tag", name: tag.name, attrs: tag.attrs, body };
-      if (tag.name === "textarea" || tag.name === "title") yield { type: "text", text: body };
-      i = bodyEnd;
-      continue;
-    }
-    yield { type: "tag", name: tag.name, attrs: tag.attrs };
+    const step = nextMarkupStep(html, lower, lt);
+    for (const token of step.tokens) yield token;
+    i = step.next;
   }
 }
 
@@ -343,7 +350,6 @@ function readTag(html: string, start: number): { name: string; attrs: Map<string
   return { name, attrs, end: html.length, selfClosing };
 }
 
-/** Read an attribute value starting after its '='; returns the index after it. */
 function readValue(html: string, start: number): { value: string; end: number } {
   let i = start;
   while (i < html.length && /\s/.test(html.charAt(i))) i++;
@@ -357,13 +363,17 @@ function readValue(html: string, start: number): { value: string; end: number } 
   return { value: html.slice(valueStart, i), end: i };
 }
 
-/** Enough entity decoding that `&#x68;ttps://` and `&colon;` cannot hide a URL. */
+const NAMED_ENTITIES: Readonly<Record<string, string>> = {
+  amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", colon: ":", sol: "/", period: ".", tab: "\t", newline: "\n",
+};
+
+function decodeOneEntity(match: string, hex: string | undefined, dec: string | undefined, name: string | undefined): string {
+  const code = hex ? parseInt(hex, 16) : dec ? parseInt(dec, 10) : undefined;
+  if (code !== undefined) return code <= 0x10ffff ? String.fromCodePoint(code) : match;
+  return name ? (NAMED_ENTITIES[name.toLowerCase()] ?? match) : match;
+}
+
 function decodeEntities(value: string): string {
   if (!value.includes("&")) return value;
-  const named: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", colon: ":", sol: "/", period: ".", tab: "\t", newline: "\n" };
-  return value.replace(/&(?:#x([0-9a-f]{1,6})|#(\d{1,7})|([a-z]{2,8}));?/gi, (m, hex: string, dec: string, name: string) => {
-    const code = hex ? parseInt(hex, 16) : dec ? parseInt(dec, 10) : undefined;
-    if (code !== undefined) return code <= 0x10ffff ? String.fromCodePoint(code) : m;
-    return named[name.toLowerCase()] ?? m;
-  });
+  return value.replace(/&(?:#x([0-9a-f]{1,6})|#(\d{1,7})|([a-z]{2,8}));?/gi, decodeOneEntity);
 }

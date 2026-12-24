@@ -27,6 +27,7 @@ export interface SourceScanner {
   close(): Promise<void>;
 }
 
+/** Configuration options for {@link createSourceScanner}. */
 export interface SourceScannerOptions {
   /** Deadline for one server's scan. Default {@link DEFAULT_SCAN_TIMEOUT_MS}. */
   readonly timeoutMs?: number;
@@ -52,77 +53,46 @@ export const DEFAULT_SCAN_TIMEOUT_MS = 30_000;
 export const DEFAULT_WORKER_HEAP_MB = 512;
 
 /** A scanner that runs each scan in a worker thread with a deadline. */
+interface ScannerState {
+  readonly timeoutMs: number;
+  readonly workerFile: string;
+  readonly maxHeapMb: number;
+  worker: Worker | undefined;
+  nextId: number;
+  queue: Promise<unknown>;
+  closed: boolean;
+}
+
+function runQueuedScan(state: ScannerState, serverName: string, sourcePath: string): Promise<StaticAnalysisResult> {
+  const guard = checkScannerReady(state.closed, state.workerFile, serverName, sourcePath);
+  if (guard) return Promise.resolve(guard);
+  const active = (state.worker ??= spawnScanWorker(state.workerFile, state.maxHeapMb, (w) => { if (state.worker === w) state.worker = undefined; }));
+  return dispatchWorkerScan(active, { id: state.nextId++, serverName, sourcePath }, state.timeoutMs, () => {
+    if (state.worker === active) void terminateWorker(state.worker, () => { state.worker = undefined; });
+  });
+}
+
+/** Create a worker-thread source scanner with per-server deadlines and heap bounds. */
 export function createSourceScanner(options: SourceScannerOptions = {}): SourceScanner {
-  const timeoutMs = options.timeoutMs ?? DEFAULT_SCAN_TIMEOUT_MS;
-  const workerFile = options.workerFile ?? path.join(__dirname, "scanWorker.js");
-  const maxHeapMb = options.maxHeapMb ?? DEFAULT_WORKER_HEAP_MB;
-  let worker: Worker | undefined;
-  let nextId = 1;
-  let queue: Promise<unknown> = Promise.resolve();
-  let closed = false;
-
-  const stopWorker = async (): Promise<void> => {
-    const current = worker;
-    worker = undefined;
-    if (current) await current.terminate();
+  const state: ScannerState = {
+    timeoutMs: options.timeoutMs ?? DEFAULT_SCAN_TIMEOUT_MS,
+    workerFile: options.workerFile ?? path.join(__dirname, "scanWorker.js"),
+    maxHeapMb: options.maxHeapMb ?? DEFAULT_WORKER_HEAP_MB,
+    worker: undefined,
+    nextId: 1,
+    queue: Promise.resolve(),
+    closed: false,
   };
-
-  const startWorker = (): Worker => {
-    const started = new Worker(workerFile, { resourceLimits: { maxOldGenerationSizeMb: maxHeapMb } });
-    // An idle worker that fails must not throw into the host as an unhandled
-    // 'error' event; the next scan simply starts a new one.
-    const forget = (): void => {
-      if (worker === started) worker = undefined;
-    };
-    started.on("error", forget);
-    started.on("exit", forget);
-    // A scanner someone forgot to close must not keep the editor or the CLI alive.
-    started.unref();
-    return started;
-  };
-
-  const runOne = (serverName: string, sourcePath: string): Promise<StaticAnalysisResult> => {
-    if (closed) return Promise.resolve(notScanned(serverName, sourcePath, "the scanner was closed"));
-    if (!fs.existsSync(workerFile)) return Promise.resolve(notScanned(serverName, sourcePath, `the scanner is missing (${path.basename(workerFile)})`));
-    const active = (worker ??= startWorker());
-    const id = nextId++;
-    return new Promise<StaticAnalysisResult>((resolve) => {
-      const finish = (result: StaticAnalysisResult, restart: boolean): void => {
-        clearTimeout(timer);
-        active.off("message", onMessage);
-        active.off("error", onError);
-        active.off("exit", onExit);
-        if (restart && worker === active) void stopWorker();
-        resolve(result);
-      };
-      const onMessage = (reply: ScanReply): void => {
-        if (reply.id !== id) return;
-        finish("result" in reply ? reply.result : notScanned(serverName, sourcePath, `the scan failed: ${reply.error}`), false);
-      };
-      const onError = (err: Error): void => finish(notScanned(serverName, sourcePath, `the scan failed: ${err.message}`), true);
-      const onExit = (): void => finish(notScanned(serverName, sourcePath, "the scanner stopped before it finished"), true);
-      const timer = setTimeout(
-        () => finish(notScanned(serverName, sourcePath, `the scan took longer than ${timeoutMs / 1000} s and was stopped`), true),
-        timeoutMs
-      );
-      active.on("message", onMessage);
-      active.once("error", onError);
-      active.once("exit", onExit);
-      const request: ScanRequest = { id, serverName, sourcePath };
-      active.postMessage(request);
-    });
-  };
-
   return {
     scan(serverName, sourcePath) {
-      const result = queue.then(() => runOne(serverName, sourcePath));
-      queue = result;
+      const result = state.queue.then(() => runQueuedScan(state, serverName, sourcePath));
+      state.queue = result;
       return result;
     },
     async close() {
-      await queue;
-      closed = true;
-      await stopWorker();
+      await state.queue;
+      state.closed = true;
+      await terminateWorker(state.worker, () => { state.worker = undefined; });
     },
   };
 }
@@ -137,4 +107,58 @@ export function createInThreadScanner(): SourceScanner {
     scan: (serverName, sourcePath) => Promise.resolve(analyzeServerSource(serverName, sourcePath)),
     close: () => Promise.resolve(),
   };
+}
+
+function dispatchWorkerScan(
+  active: Worker,
+  request: ScanRequest,
+  timeoutMs: number,
+  onRestart: () => void,
+): Promise<StaticAnalysisResult> {
+  return new Promise<StaticAnalysisResult>((resolve) => {
+    const finish = (result: StaticAnalysisResult, restart: boolean): void => {
+      clearTimeout(timer);
+      active.off("message", onMessage);
+      active.off("error", onError);
+      active.off("exit", onExit);
+      if (restart) onRestart();
+      resolve(result);
+    };
+    const onMessage = (reply: ScanReply): void => {
+      if (reply.id === request.id) finish(replyToResult(reply, request), false);
+    };
+    const onError = (err: Error): void => finish(notScanned(request.serverName, request.sourcePath, `the scan failed: ${err.message}`), true);
+    const onExit = (): void => finish(notScanned(request.serverName, request.sourcePath, "the scanner stopped before it finished"), true);
+    const timer = setTimeout(
+      () => finish(notScanned(request.serverName, request.sourcePath, `the scan took longer than ${timeoutMs / 1000} s and was stopped`), true),
+      timeoutMs,
+    );
+    active.on("message", onMessage);
+    active.once("error", onError);
+    active.once("exit", onExit);
+    active.postMessage(request);
+  });
+}
+
+function replyToResult(reply: ScanReply, req: ScanRequest): StaticAnalysisResult {
+  return "result" in reply ? reply.result : notScanned(req.serverName, req.sourcePath, `the scan failed: ${reply.error}`);
+}
+
+function checkScannerReady(closed: boolean, workerFile: string, serverName: string, sourcePath: string): StaticAnalysisResult | null {
+  if (closed) return notScanned(serverName, sourcePath, "the scanner was closed");
+  return fs.existsSync(workerFile) ? null : notScanned(serverName, sourcePath, `the scanner is missing (${path.basename(workerFile)})`);
+}
+
+function spawnScanWorker(workerFile: string, maxHeapMb: number, onForget: (w: Worker) => void): Worker {
+  const started = new Worker(workerFile, { resourceLimits: { maxOldGenerationSizeMb: maxHeapMb } });
+  started.on("error", () => onForget(started));
+  started.on("exit", () => onForget(started));
+  started.unref();
+  return started;
+}
+
+async function terminateWorker(active: Worker | undefined, clear: () => void): Promise<void> {
+  clear();
+  if (!active) return;
+  try { await active.terminate(); } catch { /* already gone */ }
 }

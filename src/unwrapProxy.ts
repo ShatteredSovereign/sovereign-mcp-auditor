@@ -40,24 +40,21 @@ export type ProxyArgs =
  * copy of `parseProxyArgs` in proxyArgs.js, which the proxy itself uses;
  * proxyArgs.test.ts checks the two agree.
  */
-export function parseProxyArgs(argv: readonly string[]): ProxyArgs {
+function scanProxyFlags(argv: readonly string[]): { ok: true; options: Record<string, string>; rest: string[] | null } | { ok: false; error: string } {
   const options: Record<string, string> = {};
-  let rest: string[] | null = null;
   for (let i = 0; i < argv.length; i += 2) {
     const flag = argv[i];
-    if (flag === "--") {
-      rest = argv.slice(i + 1);
-      break;
+    if (flag === "--") return { ok: true, options, rest: argv.slice(i + 1) };
+    if (flag === undefined || !flag.startsWith("--") || i + 1 >= argv.length) {
+      return { ok: false, error: `unexpected argument ${JSON.stringify(flag)}` };
     }
-    if (flag === undefined || !flag.startsWith("--") || i + 1 >= argv.length) return { ok: false, error: `unexpected argument ${JSON.stringify(flag)}` };
     const val = argv[i + 1];
     if (val !== undefined) options[flag.slice(2)] = val;
   }
-  if (rest !== null) {
-    const cmd = rest[0];
-    if (cmd === undefined) return { ok: false, error: "no server command after --" };
-    return { ok: true, server: options.server, ipc: options.ipc, command: cmd, args: rest.slice(1) };
-  }
+  return { ok: true, options, rest: null };
+}
+
+function parseLegacyArgs(options: Record<string, string>): ProxyArgs {
   if (typeof options.target !== "string") return { ok: false, error: "no server command (expected -- <command> [args...])" };
   let args: unknown;
   try {
@@ -69,6 +66,18 @@ export function parseProxyArgs(argv: readonly string[]): ProxyArgs {
     return { ok: false, error: "--args is not a JSON array of strings" };
   }
   return { ok: true, server: options.server, ipc: options.ipc, command: options.target, args: args as string[] };
+}
+
+/** Parse a proxy command line (the arguments after `mcpProxy.js`). */
+export function parseProxyArgs(argv: readonly string[]): ProxyArgs {
+  const scanned = scanProxyFlags(argv);
+  if (!scanned.ok) return scanned;
+  if (scanned.rest !== null) {
+    const cmd = scanned.rest[0];
+    if (cmd === undefined) return { ok: false, error: "no server command after --" };
+    return { ok: true, server: scanned.options.server, ipc: scanned.options.ipc, command: cmd, args: scanned.rest.slice(1) };
+  }
+  return parseLegacyArgs(scanned.options);
 }
 
 /**
@@ -102,7 +111,15 @@ function asStringArray(value: unknown): string[] | undefined {
  *
  * @returns null when the entry is not a proxy entry
  */
-export function unwrapEntry(entry: Record<string, unknown>): Record<string, unknown> | null {
+/** Raw MCP server config entry read from a config file. */
+export interface RawServerEntry {
+  readonly command?: unknown;
+  readonly args?: unknown;
+  readonly [key: string]: unknown;
+}
+
+/** Unwrap a single raw MCP server config entry if it is wrapped by this proxy. */
+export function unwrapEntry(entry: RawServerEntry): RawServerEntry | null {
   const command = typeof entry.command === "string" ? entry.command : undefined;
   const args = asStringArray(entry.args);
   if (!commandIsProxyLayer(command, args)) return null;
@@ -131,7 +148,7 @@ export interface UnwrapPlan {
 }
 
 /** Where the outermost proxy layer of `entry` reports, if it is a readable proxy entry. */
-export function proxyIpcPath(entry: Record<string, unknown>): string | undefined {
+export function proxyIpcPath(entry: RawServerEntry): string | undefined {
   const command = typeof entry.command === "string" ? entry.command : undefined;
   const args = asStringArray(entry.args);
   if (!commandIsProxyLayer(command, args)) return undefined;

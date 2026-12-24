@@ -110,17 +110,21 @@ function stripBuild(text: string): string | undefined {
  *
  * @param text - Version string, for example `1.2.3` or `1.2.3-rc.1+build`.
  */
+function splitPrerelease(withoutBuild: string): { core: string; pre: readonly string[] } | undefined {
+  const dash = withoutBuild.indexOf("-");
+  if (dash === -1) return { core: withoutBuild, pre: [] };
+  const preText = withoutBuild.slice(dash + 1);
+  return validIdentifiers(preText, true) ? { core: withoutBuild.slice(0, dash), pre: preText.split(".") } : undefined;
+}
+
+/** Parse a semantic version string (with optional leading `v`) into components. */
 export function parseSemVer(text: string): SemVer | undefined {
   if (text.length === 0 || text.length > MAX_VERSION_LENGTH) return undefined;
   const withoutBuild = stripBuild(text);
-  if (withoutBuild === undefined) return undefined;
-  const dash = withoutBuild.indexOf("-");
-  const core = dash === -1 ? withoutBuild : withoutBuild.slice(0, dash);
-  const preText = dash === -1 ? undefined : withoutBuild.slice(dash + 1);
-  const parsedCore = parseCore(core);
-  if (parsedCore === undefined) return undefined;
-  if (preText !== undefined && !validIdentifiers(preText, true)) return undefined;
-  return { major: parsedCore[0], minor: parsedCore[1], patch: parsedCore[2], pre: preText === undefined ? [] : preText.split(".") };
+  const split = withoutBuild === undefined ? undefined : splitPrerelease(withoutBuild);
+  const parsedCore = split === undefined ? undefined : parseCore(split.core);
+  if (split === undefined || parsedCore === undefined) return undefined;
+  return { major: parsedCore[0], minor: parsedCore[1], patch: parsedCore[2], pre: split.pre };
 }
 
 /** Dot-separated identifiers; numeric prerelease identifiers may not have leading zeros. */
@@ -149,12 +153,11 @@ function comparePreIdentifier(a: string, b: string): number {
 }
 
 function comparePre(a: readonly string[], b: readonly string[]): number {
-  if (a.length === 0 || b.length === 0) {
-    // A version without a prerelease is higher than one with it.
-    if (a.length === b.length) return 0;
-    return a.length === 0 ? 1 : -1;
-  }
-  for (let i = 0; i < Math.min(a.length, b.length); i += 1) {
+  if (a.length === 0 && b.length === 0) return 0;
+  if (a.length === 0) return 1;
+  if (b.length === 0) return -1;
+  const limit = Math.min(a.length, b.length);
+  for (let i = 0; i < limit; i += 1) {
     const order = comparePreIdentifier(String(a[i]), String(b[i]));
     if (order !== 0) return order;
   }
@@ -194,7 +197,10 @@ export interface PackageInfo {
   readonly version: string;
 }
 
-const defaultFetcher: RegistryFetcher = (url, init) => fetch(url, init);
+const HTTP_OK = 200;
+const HTTP_NOT_FOUND = 404;
+const MAX_NPM_NAME_LENGTH = 214;
+const defaultFetcher: RegistryFetcher = (url, init) => fetch(url, { ...init, signal: init.signal });
 
 /** Read a response body, refusing one larger than the limit. */
 async function readBody(response: RegistryResponse): Promise<string | undefined> {
@@ -232,15 +238,19 @@ async function fetchLatest(pkg: PackageInfo, options: CheckUpdateOptions): Promi
       headers: { accept: "application/json" },
       redirect: "error",
     });
-    if (response.status !== 200) return { status: response.status };
+    if (response.status !== HTTP_OK) return { status: response.status };
     const body = await readBody(response);
     return body === undefined ? { problem: "the npm registry response was too large" } : { body };
   } catch (error) {
-    if (controller.signal.aborted) return { problem: "the npm registry did not answer within " + String(timeoutMs / 1000) + " seconds" };
-    return { problem: "could not reach the npm registry (" + describeError(error) + ")" };
+    return { problem: formatFetchError(controller.signal.aborted, timeoutMs, error) };
   } finally {
     clearTimeout(timer);
   }
+}
+
+function formatFetchError(aborted: boolean, timeoutMs: number, error: unknown): string {
+  if (aborted) return "the npm registry did not answer within " + String(timeoutMs / 1000) + " seconds";
+  return "could not reach the npm registry (" + describeError(error) + ")";
 }
 
 /** A short, single-line reason from an error, without a stack trace. */
@@ -258,32 +268,29 @@ function describeError(error: unknown): string {
  * @param pkg - Package name and installed version.
  * @param options - Replaceable HTTP client and time limit.
  */
+function resolveHttpStatus(pkg: PackageInfo, status: number): CheckUpdateResult {
+  if (status === HTTP_NOT_FOUND) return { package: pkg.name, currentVersion: pkg.version, latestVersion: null, updateAvailable: false, status: "unpublished" };
+  return failure(pkg, "the npm registry answered with HTTP " + String(status));
+}
+
+function resolveManifestResult(pkg: PackageInfo, current: SemVer, body: string): CheckUpdateResult {
+  const manifest = manifestVersion(body);
+  if ("problem" in manifest) return failure(pkg, manifest.problem);
+  if (compareSemVer(manifest.parsed, current) > 0) {
+    return { package: pkg.name, currentVersion: pkg.version, latestVersion: manifest.version, updateAvailable: true, status: "update-available", upgradeCommand: "npm install -g " + pkg.name + "@latest" };
+  }
+  return { package: pkg.name, currentVersion: pkg.version, latestVersion: manifest.version, updateAvailable: false, status: "up-to-date" };
+}
+
+/** Check the npm registry for a newer version of `sovereign-mcp-auditor`. */
 export async function checkForUpdate(pkg: PackageInfo, options: CheckUpdateOptions = {}): Promise<CheckUpdateResult> {
   const current = parseSemVer(pkg.version);
   if (current === undefined) return failure(pkg, "the installed version " + JSON.stringify(pkg.version) + " is not a semantic version");
-  if (pkg.name.length > 214 || !PACKAGE_NAME.test(pkg.name)) return failure(pkg, "the package name is not a valid npm package name");
+  if (pkg.name.length > MAX_NPM_NAME_LENGTH || !PACKAGE_NAME.test(pkg.name)) return failure(pkg, "the package name is not a valid npm package name");
   const fetched = await fetchLatest(pkg, options);
   if ("problem" in fetched) return failure(pkg, fetched.problem);
-  if ("status" in fetched) {
-    if (fetched.status === 404) {
-      return { package: pkg.name, currentVersion: pkg.version, latestVersion: null, updateAvailable: false, status: "unpublished" };
-    }
-    return failure(pkg, "the npm registry answered with HTTP " + String(fetched.status));
-  }
-  const manifest = manifestVersion(fetched.body);
-  if ("problem" in manifest) return failure(pkg, manifest.problem);
-  const latest = manifest.parsed;
-  if (compareSemVer(latest, current) > 0) {
-    return {
-      package: pkg.name,
-      currentVersion: pkg.version,
-      latestVersion: manifest.version,
-      updateAvailable: true,
-      status: "update-available",
-      upgradeCommand: "npm install -g " + pkg.name + "@latest",
-    };
-  }
-  return { package: pkg.name, currentVersion: pkg.version, latestVersion: manifest.version, updateAvailable: false, status: "up-to-date" };
+  if ("status" in fetched) return resolveHttpStatus(pkg, fetched.status);
+  return resolveManifestResult(pkg, current, fetched.body);
 }
 
 /** Human-readable lines for a result. */

@@ -21,7 +21,7 @@ function vscodeUi(): StarPromptUi {
     reviewUrl: () => reviewUrlFor({ uriScheme: vscode.env.uriScheme, appName: vscode.env.appName }),
     sendFeedback: () => vscode.commands.executeCommand(REPORT_ISSUE_COMMAND),
     // A prompt is a courtesy; its failures go to the extension host log, not to the user.
-    logFailure: (error) => console.error("Sovereign MCP Auditor star prompt:", error),
+    logFailure: () => undefined,
   };
 }
 

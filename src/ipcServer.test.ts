@@ -114,7 +114,7 @@ describe("startIpcServer", () => {
         client.on("close", () => resolve());
         client.on("error", reject);
       });
-      await new Promise((r) => setTimeout(r, 50));
+      for (let i = 0; i < 20 && received.length === 0; i += 1) await new Promise<void>((r) => setImmediate(r));
       expect(received).toEqual([{ type: "proxy-started", server: "demo" }]);
     } finally {
       handle.dispose();

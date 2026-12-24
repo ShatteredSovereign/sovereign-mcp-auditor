@@ -57,86 +57,102 @@ class JsonRpcObserver {
   feed(chunk) {
     if (!Buffer.isBuffer(chunk) || chunk.length === 0) return;
     if (this.mode === null) {
-      this.keep(chunk);
-      const head = this.peek(HEADER_PREFIX.length);
-      if (head.length < HEADER_PREFIX.length && HEADER_PREFIX.subarray(0, head.length).equals(head)) return;
-      this.mode = head.equals(HEADER_PREFIX) ? "header" : "line";
-      const pending = this.take();
-      if (this.mode === "header") this.feedHeader(pending);
-      else this.feedLines(pending);
+      this.detectAndDispatch(chunk);
       return;
     }
+    this.dispatch(chunk);
+  }
+
+  detectAndDispatch(chunk) {
+    this.keep(chunk);
+    const head = this.peek(HEADER_PREFIX.length);
+    if (head.length < HEADER_PREFIX.length && HEADER_PREFIX.subarray(0, head.length).equals(head)) return;
+    this.mode = head.equals(HEADER_PREFIX) ? "header" : "line";
+    this.dispatch(this.take());
+  }
+
+  dispatch(chunk) {
     if (this.mode === "header") this.feedHeader(chunk);
     else this.feedLines(chunk);
   }
 
   // ── Newline-delimited ─────────────────────────────────────────────────────
 
+  emitLinePart(part) {
+    if (this.skippingLine) {
+      this.skippingLine = false;
+    } else if (this.length + part.length <= this.maxMessageBytes) {
+      this.keep(part);
+      this.emit(this.take());
+    }
+    this.drop();
+  }
+
   feedLines(chunk) {
     let start = 0;
-    for (;;) {
-      const newline = chunk.indexOf(NEWLINE, start);
-      if (newline === -1) break;
-      const part = chunk.subarray(start, newline);
-      if (this.skippingLine) {
-        this.skippingLine = false;
-      } else if (this.length + part.length <= this.maxMessageBytes) {
-        this.keep(part);
-        this.emit(this.take());
-      }
-      this.drop();
-      start = newline + 1;
+    for (let nl = chunk.indexOf(NEWLINE, start); nl !== -1; nl = chunk.indexOf(NEWLINE, start)) {
+      this.emitLinePart(chunk.subarray(start, nl));
+      start = nl + 1;
     }
-    const rest = chunk.subarray(start);
+    this.stashLineRemainder(chunk.subarray(start));
+  }
+
+  stashLineRemainder(rest) {
     if (rest.length === 0 || this.skippingLine) return;
     if (this.length + rest.length > this.maxMessageBytes) {
       this.drop();
       this.skippingLine = true;
       return;
     }
-    // Copy: the caller may reuse or keep the chunk; a slice would pin all of it.
     this.keep(Buffer.from(rest));
   }
 
   // ── Content-Length framed ─────────────────────────────────────────────────
 
   feedHeader(chunk) {
-    while (chunk.length > 0) {
-      if (this.skipBytes > 0) {
-        const skipped = Math.min(this.skipBytes, chunk.length);
-        this.skipBytes -= skipped;
-        chunk = chunk.subarray(skipped);
-        continue;
-      }
-      if (this.bodyLength < 0) {
-        this.keep(chunk);
-        const buffered = this.take();
-        const end = buffered.indexOf(HEADER_END);
-        if (end === -1) {
-          if (buffered.length <= MAX_HEADER_BYTES) this.keep(buffered);
-          return;
-        }
-        const match = /Content-Length:\s*(\d+)/i.exec(buffered.toString("latin1", 0, end));
-        chunk = buffered.subarray(end + HEADER_END.length);
-        if (!match) continue; // not a header we understand: drop it, read the next one
-        const length = Number(match[1]);
-        if (length > this.maxMessageBytes) {
-          this.skipBytes = length;
-          continue;
-        }
-        this.bodyLength = length;
-        continue;
-      }
-      const needed = this.bodyLength - this.length;
-      if (chunk.length < needed) {
-        this.keep(Buffer.from(chunk));
-        return;
-      }
-      this.keep(chunk.subarray(0, needed));
-      chunk = chunk.subarray(needed);
-      this.emit(this.take());
-      this.bodyLength = -1;
+    let rest = chunk;
+    while (rest.length > 0) {
+      rest = this.stepHeader(rest);
     }
+  }
+
+  stepHeader(chunk) {
+    if (this.skipBytes > 0) {
+      const skipped = Math.min(this.skipBytes, chunk.length);
+      this.skipBytes -= skipped;
+      return chunk.subarray(skipped);
+    }
+    if (this.bodyLength < 0) return this.consumeHeaderBlock(chunk);
+    return this.consumeBodyBlock(chunk);
+  }
+
+  consumeHeaderBlock(chunk) {
+    this.keep(chunk);
+    const buffered = this.take();
+    const end = buffered.indexOf(HEADER_END);
+    if (end === -1) {
+      if (buffered.length <= MAX_HEADER_BYTES) this.keep(buffered);
+      return Buffer.alloc(0);
+    }
+    const match = /Content-Length:\s*(\d+)/i.exec(buffered.toString("latin1", 0, end));
+    const next = buffered.subarray(end + HEADER_END.length);
+    if (!match) return next;
+    const length = Number(match[1]);
+    if (length > this.maxMessageBytes) this.skipBytes = length;
+    else this.bodyLength = length;
+    return next;
+  }
+
+  consumeBodyBlock(chunk) {
+    const needed = this.bodyLength - this.length;
+    if (chunk.length < needed) {
+      this.keep(Buffer.from(chunk));
+      return Buffer.alloc(0);
+    }
+    this.keep(chunk.subarray(0, needed));
+    this.emit(this.take());
+    this.bodyLength = -1;
+    return chunk.subarray(needed);
   }
 
   // ── Buffer of the unfinished message ──────────────────────────────────────

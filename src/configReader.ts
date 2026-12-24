@@ -9,7 +9,7 @@
  */
 
 import * as vscode from "vscode";
-import { discoverMcpConfigs } from "./configDiscovery";
+import { currentHost, discoverMcpConfigs } from "./configDiscovery";
 import type { ConfigProblem, McpConfig } from "./configFile";
 
 export type { McpConfigSource, ConfigScope } from "./configSources";
@@ -20,14 +20,16 @@ let lastProblems: readonly ConfigProblem[] = [];
 
 /** The running editor's `User` directory, set once on activation. */
 let editorUserDir: string | undefined;
+let editorEnv: Readonly<Record<string, string | undefined>> = {};
 
 /**
  * Tell the reader where this editor keeps its user settings. VS Code, VS Code
  * Insiders, Cursor and portable installs each have their own; the extension
  * derives it from its global storage folder (`<User>/globalStorage/<id>`).
  */
-export function setEditorUserDir(dir: string | undefined): void {
+export function setEditorUserDir(dir: string | undefined, env: Readonly<Record<string, string | undefined>> = {}): void {
   editorUserDir = dir;
+  editorEnv = env;
 }
 
 /** Config files the last {@link readAllMcpConfigs} call had to skip, and why. */
@@ -48,7 +50,8 @@ export function workspaceRoot(): string | undefined {
  */
 export function readAllMcpConfigs(): McpConfig[] {
   const root = workspaceRoot();
-  const discovery = discoverMcpConfigs({ ...(root !== undefined ? { workspaceRoot: root } : {}), ...(editorUserDir !== undefined ? { userDir: editorUserDir } : {}), rewritableOnly: true });
+  const host = currentHost(editorEnv);
+  const discovery = discoverMcpConfigs({ ...(root !== undefined ? { workspaceRoot: root } : {}), ...(editorUserDir !== undefined ? { userDir: editorUserDir } : {}), rewritableOnly: true }, host);
   lastProblems = discovery.problems;
   return [...discovery.configs];
 }

@@ -37,6 +37,7 @@ const EXTRA_FORBIDDEN_RULES: readonly ForbiddenRule[] = [
 
 export const NPM_FORBIDDEN_RULES: readonly ForbiddenRule[] = [...FORBIDDEN_RULES, ...EXTRA_FORBIDDEN_RULES];
 
+/** Metadata and file list of a packed npm tarball for release verification. */
 export interface NpmPackage {
   /** Paths in the tarball, relative to its root (npm's own `package/` prefix removed). */
   readonly files: readonly string[];
@@ -71,16 +72,14 @@ function checkManifest(pkg: NpmPackage, files: readonly string[]): string[] {
  *
  * @returns one human-readable problem per violation; empty when the package is fine
  */
+function forbiddenProblems(file: string): string[] {
+  return NPM_FORBIDDEN_RULES.filter((r) => r.pattern.test(file)).map((r) => `forbidden file: ${file} (${r.reason})`);
+}
+
+/** Validate an npm package tarball's metadata and file list against release rules. */
 export function checkNpmPackage(pkg: NpmPackage): string[] {
   const files = pkg.files.map((f) => f.trim().replace(/\\/g, "/").replace(/^package\//, "")).filter(Boolean);
-  const problems: string[] = [];
-  for (const required of NPM_REQUIRED_FILES) {
-    if (!files.includes(required)) problems.push(`missing required file: ${required}`);
-  }
-  for (const file of files) {
-    for (const rule of NPM_FORBIDDEN_RULES) {
-      if (rule.pattern.test(file)) problems.push(`forbidden file: ${file} (${rule.reason})`);
-    }
-  }
-  return [...problems, ...checkManifest(pkg, files)];
+  const missing = NPM_REQUIRED_FILES.filter((req) => !files.includes(req)).map((req) => `missing required file: ${req}`);
+  const forbidden = files.flatMap(forbiddenProblems);
+  return [...missing, ...forbidden, ...checkManifest(pkg, files)];
 }

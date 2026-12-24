@@ -54,18 +54,26 @@ class Parser {
     throw new Json5Error(message, line, at - (before.lastIndexOf("\n") + 1) + 1);
   }
 
+  private skipComment(): boolean {
+    const next = this.text[this.pos + 1];
+    if (next === "/") {
+      while (this.pos < this.text.length && !LINE_TERMINATORS.has(this.text.charAt(this.pos))) this.pos++;
+      return true;
+    }
+    if (next !== "*") return false;
+    const end = this.text.indexOf("*/", this.pos + 2);
+    if (end === -1) this.fail("Unterminated comment");
+    this.pos = end + 2;
+    return true;
+  }
+
   private skipTrivia(): void {
-    const text = this.text;
-    while (this.pos < text.length) {
-      const ch = text.charAt(this.pos);
+    while (this.pos < this.text.length) {
+      const ch = this.text.charAt(this.pos);
       if (SPACE.has(ch) || LINE_TERMINATORS.has(ch) || /\p{Zs}/u.test(ch)) {
         this.pos++;
-      } else if (ch === "/" && text[this.pos + 1] === "/") {
-        while (this.pos < text.length && !LINE_TERMINATORS.has(text.charAt(this.pos))) this.pos++;
-      } else if (ch === "/" && text[this.pos + 1] === "*") {
-        const end = text.indexOf("*/", this.pos + 2);
-        if (end === -1) this.fail("Unterminated comment");
-        this.pos = end + 2;
+      } else if (ch === "/" && this.skipComment()) {
+        // advanced past comment
       } else {
         return;
       }
@@ -104,6 +112,14 @@ class Parser {
     return this.fail(ch === undefined ? "Unexpected end of file" : `Unexpected character '${ch}'`);
   }
 
+  private readStringRun(): string {
+    let end = this.pos + 1;
+    while (end < this.text.length && !"\\\n\r'\"".includes(this.text.charAt(end))) end++;
+    const slice = this.text.slice(this.pos, end);
+    this.pos = end;
+    return slice;
+  }
+
   private parseString(): string {
     const quote = this.text[this.pos];
     const start = this.pos;
@@ -116,39 +132,34 @@ class Parser {
         return out;
       }
       if (ch === "\n" || ch === "\r") this.fail("Unterminated string", start);
-      if (ch === "\\") {
-        out += this.parseEscape();
-      } else {
-        // Copy the run up to the next quote, backslash or line break in one slice.
-        let end = this.pos + 1;
-        while (end < this.text.length && !"\\\n\r'\"".includes(this.text.charAt(end))) end++;
-        out += this.text.slice(this.pos, end);
-        this.pos = end;
-      }
+      out += ch === "\\" ? this.parseEscape() : this.readStringRun();
     }
     return this.fail("Unterminated string", start);
   }
 
-  /** One escape sequence, starting at the backslash. A backslash before a line break continues the string. */
+  private parseHexEscape(length: number): string {
+    const hex = this.text.slice(this.pos, this.pos + length);
+    if (!new RegExp(`^[0-9a-fA-F]{${length}}$`).test(hex)) this.fail("Invalid escape");
+    this.pos += length;
+    return String.fromCharCode(parseInt(hex, 16));
+  }
+
+  private isOctalEscape(next: string): boolean {
+    return /[1-9]/.test(next) || (next === "0" && /\d/.test(this.text[this.pos] ?? ""));
+  }
+
+  private resolveEscapeChar(next: string): string {
+    if (this.isOctalEscape(next)) this.fail("Octal escapes are not allowed");
+    if (next in SIMPLE_ESCAPES) return SIMPLE_ESCAPES[next] ?? next;
+    return next === "x" || next === "u" ? this.parseHexEscape(next === "x" ? 2 : 4) : next;
+  }
+
   private parseEscape(): string {
     const next = this.text[this.pos + 1];
     this.pos += 2;
     if (next === undefined) this.fail("Unterminated string");
     if (next === "\r" && this.text[this.pos] === "\n") this.pos++;
-    if (LINE_TERMINATORS.has(next)) return "";
-    if (next in SIMPLE_ESCAPES) {
-      if (next === "0" && /\d/.test(this.text[this.pos] ?? "")) this.fail("Octal escapes are not allowed");
-      return SIMPLE_ESCAPES[next] ?? next;
-    }
-    if (next === "x" || next === "u") {
-      const length = next === "x" ? 2 : 4;
-      const hex = this.text.slice(this.pos, this.pos + length);
-      if (!new RegExp(`^[0-9a-fA-F]{${length}}$`).test(hex)) this.fail("Invalid escape");
-      this.pos += length;
-      return String.fromCharCode(parseInt(hex, 16));
-    }
-    if (/[1-9]/.test(next)) this.fail("Octal escapes are not allowed");
-    return next;
+    return LINE_TERMINATORS.has(next) ? "" : this.resolveEscapeChar(next);
   }
 
   private parseKey(): string {

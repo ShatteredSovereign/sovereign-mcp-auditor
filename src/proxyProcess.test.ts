@@ -271,9 +271,9 @@ describe("mcpProxy.js", () => {
     const proxy = spawn("node", [PROXY, "--server", "short", "--ipc", "tcp://127.0.0.1:" + String(port), "--", "node", "-e", ""], { stdio: ["pipe", "pipe", "pipe"] });
     trackProxy(proxy);
     await new Promise((r) => proxy.once("exit", r));
-    while (sockets.length < 2) await new Promise((r) => setTimeout(r, 10));
+    while (sockets.length < 2) await new Promise<void>((r) => setImmediate(r));
     late.resetAndDestroy();
-    await new Promise((r) => setTimeout(r, 200));
+    for (let i = 0; i < 20; i += 1) await new Promise<void>((r) => setImmediate(r));
     // Windows can report the proxy's own reset before its exit event, so a
     // reset may be held as pending here; afterEach judges it and fails the
     // test if it was not expected. Only an outright unexpected error fails now.
@@ -392,12 +392,12 @@ describe("mcpProxy.js", () => {
 
     const deadline = Date.now() + 10_000;
     while (!messages.some((m) => m.type === "response" && m.initiator === "client") && Date.now() < deadline) {
-      await new Promise((r) => setTimeout(r, 25));
+      await new Promise<void>((r) => setImmediate(r));
     }
     // The client answers the server's sampling request with the same id.
     proxy.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { role: "assistant", content: { type: "text", text: "no" } } }) + "\n");
     while (!messages.some((m) => m.type === "response" && m.initiator === "server") && Date.now() < deadline) {
-      await new Promise((r) => setTimeout(r, 25));
+      await new Promise<void>((r) => setImmediate(r));
     }
 
     // Pass-through is byte for byte, hostile content included. The proxy's report
@@ -412,7 +412,7 @@ describe("mcpProxy.js", () => {
       }
     };
     while (out !== sentSoFar() && Date.now() < deadline) {
-      await new Promise((r) => setTimeout(r, 25));
+      await new Promise<void>((r) => setImmediate(r));
     }
     expect(out).toBe(sent());
     const traffic = messages.filter((m) => m.type === "request" || m.type === "notification" || m.type === "response");

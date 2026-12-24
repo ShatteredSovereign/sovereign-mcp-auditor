@@ -63,16 +63,6 @@ function escapeCrtQuotes(arg) {
 }
 
 /**
- * Escape the command itself for cmd.exe.
- *
- * @param {string} command
- * @returns {string}
- */
-function escapeWindowsCommand(command) {
-  return caretEscape(command);
-}
-
-/**
  * Put a caret before every cmd.exe metacharacter.
  *
  * @param {string} text
@@ -91,26 +81,24 @@ function caretEscape(text) {
  * @param {{ env: NodeJS.ProcessEnv, cwd: string, exists: (file: string) => boolean }} context
  * @returns {string | undefined} the resolved file, or undefined when it is not found
  */
+function pathextList(env) {
+  return (env.PATHEXT ?? ".COM;.EXE;.BAT;.CMD").split(";").map((ext) => ext.trim()).filter(Boolean);
+}
+
+function searchDirs(command, context) {
+  if (/[\\/]/.test(command) || path.win32.isAbsolute(command)) return [""];
+  const pathValue = context.env.PATH ?? context.env.Path ?? context.env.path ?? "";
+  return [context.cwd, ...pathValue.split(";").map((dir) => dir.trim().replace(/^"|"$/g, "")).filter(Boolean)];
+}
+
 function resolveWindowsCommand(command, context) {
-  const env = context.env;
-  const pathValue = env.PATH ?? env.Path ?? env.path ?? "";
-  const extensions = (env.PATHEXT ?? ".COM;.EXE;.BAT;.CMD")
-    .split(";")
-    .map((ext) => ext.trim())
-    .filter(Boolean);
+  const extensions = pathextList(context.env);
   const hasExtension = path.win32.extname(command) !== "";
-  const candidatesFor = (base) => (hasExtension ? [base] : extensions.map((ext) => base + ext.toLowerCase()));
-
-  const hasDirectory = /[\\/]/.test(command) || path.win32.isAbsolute(command);
-  const directories = hasDirectory
-    ? [""]
-    : [context.cwd, ...pathValue.split(";").map((dir) => dir.trim().replace(/^"|"$/g, "")).filter(Boolean)];
-
-  for (const directory of directories) {
+  for (const directory of searchDirs(command, context)) {
     const base = directory === "" ? path.win32.resolve(context.cwd, command) : path.win32.join(directory, command);
-    for (const candidate of candidatesFor(base)) {
-      if (context.exists(candidate)) return candidate;
-    }
+    const candidates = hasExtension ? [base] : extensions.map((ext) => base + ext.toLowerCase());
+    const hit = candidates.find((candidate) => context.exists(candidate));
+    if (hit !== undefined) return hit;
   }
   return undefined;
 }
@@ -123,33 +111,18 @@ function resolveWindowsCommand(command, context) {
  * @param {{ platform?: string, env?: NodeJS.ProcessEnv, cwd?: string, exists?: (file: string) => boolean }} [options]
  * @returns {{ file: string, args: string[], windowsVerbatimArguments: boolean }}
  */
-function resolveSpawn(command, args, options = {}) {
-  const platform = options.platform ?? process.platform;
-  if (platform !== "win32") return { file: command, args: [...args], windowsVerbatimArguments: false };
-
-  const env = options.env ?? process.env;
-  const resolved = resolveWindowsCommand(command, {
-    env,
-    cwd: options.cwd ?? process.cwd(),
-    exists: options.exists ?? ((file) => {
-      try {
-        return fs.statSync(file).isFile();
-      } catch {
-        return false;
-      }
-    }),
-  });
-
-  if (resolved && /\.(exe|com)$/i.test(resolved)) {
-    return { file: resolved, args: [...args], windowsVerbatimArguments: false };
+function isExistingFile(file) {
+  try {
+    return fs.statSync(file).isFile();
+  } catch {
+    return false;
   }
+}
 
-  // A .cmd/.bat shim, or a name cmd.exe may still resolve (e.g. a doskey or a
-  // file type association): run it through cmd.exe, as a shell would.
-  const target = resolved ?? command;
+function buildCmdShimSpawn(target, args, env) {
   const doubleEscape = CMD_SHIM_IN_BIN.test(target);
   const line = [
-    escapeWindowsCommand(path.win32.normalize(target)),
+    caretEscape(path.win32.normalize(target)),
     ...args.map((arg) => escapeWindowsArgument(arg, doubleEscape)),
   ].join(" ");
   return {
@@ -157,6 +130,26 @@ function resolveSpawn(command, args, options = {}) {
     args: ["/d", "/s", "/c", `"${line}"`],
     windowsVerbatimArguments: true,
   };
+}
+
+function resolveWindowsSpawn(command, args, options) {
+  const env = options.env ?? process.env;
+  const resolved = resolveWindowsCommand(command, {
+    env,
+    cwd: options.cwd ?? process.cwd(),
+    exists: options.exists ?? isExistingFile,
+  });
+  if (resolved && /\.(exe|com)$/i.test(resolved)) {
+    return { file: resolved, args: [...args], windowsVerbatimArguments: false };
+  }
+  return buildCmdShimSpawn(resolved ?? command, args, env);
+}
+
+function resolveSpawn(command, args, options = {}) {
+  if ((options.platform ?? process.platform) !== "win32") {
+    return { file: command, args: [...args], windowsVerbatimArguments: false };
+  }
+  return resolveWindowsSpawn(command, args, options);
 }
 
 module.exports = { resolveSpawn, resolveWindowsCommand, escapeWindowsArgument };

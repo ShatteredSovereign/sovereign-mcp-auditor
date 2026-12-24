@@ -22,6 +22,13 @@ import { execFile } from "child_process";
 import * as os from "os";
 import { descendantsOf, listProcesses, type ProcessRow } from "./processTree";
 
+const EGRESS_MAX_BUFFER_BYTES = 8 * 1024 * 1024;
+const PRIVATE_172_MAX_OCTET = 31;
+const MAX_EGRESS_EVENTS = 500;
+const EGRESS_DEDUPE_WINDOW_MS = 60_000;
+const DEFAULT_POLL_INTERVAL_MS = 5000;
+
+/** One recorded outbound connection from a monitored MCP server or its child process. */
 export interface EgressEvent {
   timestamp: string;
   serverName: string;
@@ -35,6 +42,7 @@ export interface EgressEvent {
   viaChild?: boolean;
 }
 
+/** Snapshot of active egress monitoring state and recorded events. */
 export interface EgressMonitorState {
   active: boolean;
   monitoredPids: Map<string, number>; // serverName -> pid
@@ -80,18 +88,17 @@ function splitHostPort(value: string): { remote: string; port: number } | null {
 }
 
 /** Parse `netstat -ano -p TCP` (Windows). */
+function parseNetstatLine(line: string): Connection | null {
+  const parts = line.trim().split(/\s+/);
+  if (parts.length < 5 || parts[0] !== "TCP" || parts[3] !== "ESTABLISHED") return null;
+  const pid = Number.parseInt(parts[4] ?? "", 10);
+  const peer = splitHostPort(parts[2] ?? "");
+  return peer && !Number.isNaN(pid) ? { pid, ...peer, proto: "tcp" } : null;
+}
+
+/** Parse `netstat -ano -p TCP` output into established TCP connections. */
 export function parseNetstat(output: string): Connection[] {
-  const results: Connection[] = [];
-  for (const line of output.split(/\r?\n/)) {
-    const parts = line.trim().split(/\s+/);
-    // Proto, LocalAddr, ForeignAddr, State, PID
-    if (parts.length < 5 || parts[0] !== "TCP" || parts[3] !== "ESTABLISHED") continue;
-    const pid = Number.parseInt(parts[4] ?? "", 10);
-    const peer = splitHostPort(parts[2] ?? "");
-    if (!peer || Number.isNaN(pid)) continue;
-    results.push({ pid, ...peer, proto: "tcp" });
-  }
-  return results;
+  return output.split(/\r?\n/).map(parseNetstatLine).filter((c): c is Connection => c !== null);
 }
 
 /** Parse `lsof -i TCP -n -P -s TCP:ESTABLISHED` (macOS). */
@@ -111,29 +118,31 @@ export function parseLsof(output: string): Connection[] {
 }
 
 /** Parse `ss -tnpH state established` or `ss -tnp` (Linux). */
+function ssColumnOffset(first: string): number {
+  if (/^\d+$/.test(first)) return 0;
+  return first === "ESTAB" ? 1 : -1;
+}
+
+function parseSsLine(line: string): Connection[] {
+  const parts = line.trim().split(/\s+/);
+  if (parts.length < 5 || parts[0] === "State") return [];
+  const offset = ssColumnOffset(parts[0] ?? "");
+  if (offset < 0) return [];
+  const peer = splitHostPort(parts[3 + offset] ?? "");
+  if (!peer) return [];
+  const processes = parts.slice(4 + offset).join(" ");
+  return [...processes.matchAll(/pid=(\d+)/g)].map((m) => ({ pid: Number(m[1]), ...peer, proto: "tcp" }));
+}
+
+/** Parse `ss -tnp` output into established TCP connections. */
 export function parseSs(output: string): Connection[] {
-  const results: Connection[] = [];
-  for (const line of output.split(/\r?\n/)) {
-    const parts = line.trim().split(/\s+/);
-    if (parts.length < 5 || parts[0] === "State") continue;
-    // With a state column: State Recv-Q Send-Q Local Peer Process; without (state filter): Recv-Q Send-Q Local Peer Process
-    const offset = /^\d+$/.test(parts[0] ?? "") ? 0 : 1;
-    if (offset === 1 && parts[0] !== "ESTAB") continue;
-    const peer = splitHostPort(parts[3 + offset] ?? "");
-    const processes = parts.slice(4 + offset).join(" ");
-    if (!peer) continue;
-    // A socket shared by several processes lists each: users:(("node",pid=1,fd=3),("node",pid=2,fd=3))
-    for (const match of processes.matchAll(/pid=(\d+)/g)) {
-      results.push({ pid: Number(match[1]), ...peer, proto: "tcp" });
-    }
-  }
-  return results;
+  return output.split(/\r?\n/).flatMap(parseSsLine);
 }
 
 function run(file: string, args: readonly string[]): Promise<string> {
   return new Promise((resolve) => {
     // lsof exits 1 when it finds nothing; its output is still the answer.
-    execFile(file, args, { timeout: 5000, windowsHide: true, maxBuffer: 8 * 1024 * 1024 }, (_err, stdout) => resolve(stdout ?? ""));
+    execFile(file, args, { timeout: 5000, windowsHide: true, maxBuffer: EGRESS_MAX_BUFFER_BYTES }, (_err, stdout) => resolve(stdout ?? ""));
   });
 }
 
@@ -159,17 +168,20 @@ export async function listConnections(platform: NodeJS.Platform = os.platform())
  * unique-local (fc00::/7) and link-local (fe80::/10) addresses, and strips the
  * brackets `ss` puts around IPv6 peers.
  */
+function isPrivate172(addr: string): boolean {
+  const second = /^172\.(\d{1,3})\./.exec(addr);
+  if (!second) return false;
+  const octet = Number(second[1]);
+  return octet >= 16 && octet <= PRIVATE_172_MAX_OCTET;
+}
+
+/** Return true when `address` is loopback, link-local, or in a private IP range. */
 export function isLocalAddress(address: string): boolean {
   const addr = address.replace(/^\[|\]$/g, "").toLowerCase();
   if (LOCAL_ADDRESSES.has(addr)) return true;
   if (addr.startsWith("::ffff:")) return isLocalAddress(addr.slice("::ffff:".length));
   if (/^(127|10)\./.test(addr) || addr.startsWith("192.168.") || addr.startsWith("169.254.")) return true;
-  const second = /^172\.(\d{1,3})\./.exec(addr);
-  if (second) {
-    const octet = Number(second[1]);
-    if (octet >= 16 && octet <= 31) return true;
-  }
-  return /^(fc|fd)[0-9a-f]{2}:/.test(addr) || /^fe[89ab][0-9a-f]:/.test(addr);
+  return isPrivate172(addr) || /^(fc|fd)[0-9a-f]{2}:/.test(addr) || /^fe[89ab][0-9a-f]:/.test(addr);
 }
 
 /** Where a poll gets its data; injected by tests. */
@@ -194,22 +206,10 @@ export async function pollOnce(sources: PollSources = systemSources): Promise<vo
       sources.connections(),
       sources.processes().catch(() => [] as ProcessRow[]),
     ]);
-    const serverByRoot = new Map<number, string>();
-    for (const [serverName, pid] of _state.monitoredPids) serverByRoot.set(pid, serverName);
-    const owners = descendantsOf(serverByRoot.keys(), table);
-    for (const root of serverByRoot.keys()) owners.set(root, root);
-
-    const now = new Date().toISOString();
-    for (const conn of connections) {
-      const root = owners.get(conn.pid);
-      if (root === undefined || isLocalAddress(conn.remote) || EXPECTED_PORTS.has(conn.port)) continue;
-      recordFlag(serverByRoot.get(root) as string, conn, root !== conn.pid, now);
-    }
+    processPollBatch(connections, table);
 
     // Trim event log
-    if (_state.events.length > 500) {
-      _state.events = _state.events.slice(-500);
-    }
+    if (_state.events.length > MAX_EGRESS_EVENTS) _state.events = _state.events.slice(-MAX_EGRESS_EVENTS);
   } finally {
     _polling = false;
   }
@@ -222,7 +222,7 @@ function recordFlag(serverName: string, conn: Connection, viaChild: boolean, now
       e.serverName === serverName &&
       e.remoteAddress === conn.remote &&
       e.remotePort === conn.port &&
-      Date.now() - new Date(e.timestamp).getTime() < 60_000
+      Date.now() - new Date(e.timestamp).getTime() < EGRESS_DEDUPE_WINDOW_MS
   );
   if (recentDupe) return;
 
@@ -242,9 +242,10 @@ function recordFlag(serverName: string, conn: Connection, viaChild: boolean, now
   _onEgressFlagged?.(event);
 }
 
+/** Start periodic outbound-connection polling for registered MCP server PIDs. */
 export function startEgressMonitoring(
   onFlagged: (event: EgressEvent) => void,
-  pollIntervalMs = 5000
+  pollIntervalMs = DEFAULT_POLL_INTERVAL_MS
 ): void {
   _state.active = true;
   _onEgressFlagged = onFlagged;
@@ -253,6 +254,7 @@ export function startEgressMonitoring(
   _pollInterval = setInterval(() => void pollOnce(), pollIntervalMs);
 }
 
+/** Stop periodic outbound-connection polling. */
 export function stopEgressMonitoring(): void {
   _state.active = false;
   _onEgressFlagged = null;
@@ -264,22 +266,27 @@ export function stopEgressMonitoring(): void {
 
 /** Watch the process `pid` as the server named `serverName`. */
 export function registerServerPid(serverName: string, pid: number): void {
+  if (!serverName || !Number.isInteger(pid) || pid <= 0) return;
   _state.monitoredPids.set(serverName, pid);
 }
 
 /** Stop watching the server named `serverName`. */
 export function unregisterServerPid(serverName: string): void {
+  if (!serverName) return;
   _state.monitoredPids.delete(serverName);
 }
 
+/** Return the current egress monitor state. */
 export function getEgressState(): Readonly<EgressMonitorState> {
   return _state;
 }
 
+/** Return recorded egress events for a single MCP server name. */
 export function getEgressEventsForServer(serverName: string): EgressEvent[] {
   return _state.events.filter((e) => e.serverName === serverName);
 }
 
+/** Reset all egress monitoring state and clear tracked PIDs and events. */
 export function resetEgressState(): void {
   _polling = false;
   _state = {
@@ -288,4 +295,18 @@ export function resetEgressState(): void {
     events: [],
     flaggedServers: new Set(),
   };
+}
+
+function processPollBatch(connections: readonly Connection[], table: readonly ProcessRow[]): void {
+  const serverByRoot = new Map<number, string>();
+  for (const [serverName, pid] of _state.monitoredPids) serverByRoot.set(pid, serverName);
+  const owners = descendantsOf(serverByRoot.keys(), table);
+  for (const root of serverByRoot.keys()) owners.set(root, root);
+  const now = new Date().toISOString();
+  for (const conn of connections) {
+    const root = owners.get(conn.pid);
+    if (root === undefined || isLocalAddress(conn.remote) || EXPECTED_PORTS.has(conn.port)) continue;
+    const serverName = serverByRoot.get(root);
+    if (serverName !== undefined) recordFlag(serverName, conn, root !== conn.pid, now);
+  }
 }

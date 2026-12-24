@@ -19,6 +19,7 @@ export type SourcePick =
   | { readonly kind: "path"; readonly path: string }
   | { readonly kind: "none"; readonly reason: string };
 
+/** Options for resolving an MCP server command's source file path. */
 export interface PickOptions {
   /** The server entry's `cwd`, if it has one. */
   readonly cwd?: string;
@@ -71,21 +72,24 @@ function resolveFrom(target: string, options: PickOptions): string {
 }
 
 /** The first argument that is not an option or an option's value, for interpreter `spec`. */
+function classifySpecialArg(arg: string, nextArg: string | undefined, spec: (typeof INTERPRETERS)[string]): SourcePick | string | null {
+  if (spec.inline.includes(arg)) return { kind: "none", reason: `the code is given inline (${arg})` };
+  if (spec.module?.includes(arg)) return { kind: "none", reason: `runs the installed module ${JSON.stringify(nextArg ?? "")} (-m)` };
+  if (arg === "--") return nextArg ?? { kind: "none", reason: "no script after --" };
+  return null;
+}
+
+function matchScriptToken(arg: string, nextArg: string | undefined, spec: (typeof INTERPRETERS)[string]): SourcePick | string | null {
+  return classifySpecialArg(arg, nextArg, spec) ?? (arg.startsWith("-") ? null : arg);
+}
+
 function scriptArgument(args: readonly string[], spec: (typeof INTERPRETERS)[string]): SourcePick | string {
-  let i = 0;
-  if (spec.subcommands && spec.subcommands.includes(args[0] ?? "")) i = 1;
-  for (; i < args.length; i++) {
-    const arg = args[i];
-    if (arg === undefined) continue;
-    if (spec.inline.includes(arg)) return { kind: "none", reason: `the code is given inline (${arg})` };
-    if (spec.module?.includes(arg)) return { kind: "none", reason: `runs the installed module ${JSON.stringify(args[i + 1] ?? "")} (-m)` };
-    if (arg === "--") return args[i + 1] ?? { kind: "none", reason: "no script after --" };
-    if (spec.valueOptions.includes(arg)) {
-      i += 1;
-      continue;
-    }
-    if (arg.startsWith("-")) continue;
-    return arg;
+  let i = spec.subcommands?.includes(args[0] ?? "") ? 1 : 0;
+  while (i < args.length) {
+    const arg = args[i] ?? "";
+    const match = matchScriptToken(arg, args[i + 1], spec);
+    if (match !== null) return match;
+    i += spec.valueOptions.includes(arg) ? 2 : 1;
   }
   return { kind: "none", reason: "no script argument (it may read code from stdin)" };
 }

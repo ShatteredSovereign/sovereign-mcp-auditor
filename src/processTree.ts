@@ -79,9 +79,11 @@ export const PROCESS_LIST_TIMEOUT_MS: Readonly<Record<"win32" | "default", numbe
 /** Runs a program and resolves with its stdout; rejects on a non-zero exit, a missing tool or a timeout. */
 export type ExecText = (file: string, args: readonly string[], timeoutMs: number) => Promise<string>;
 
+const EXEC_MAX_BUFFER_BYTES = 8 * 1024 * 1024;
+
 const execText: ExecText = (file, args, timeoutMs) =>
   new Promise((resolve, reject) => {
-    execFile(file, args, { timeout: timeoutMs, windowsHide: true, maxBuffer: 8 * 1024 * 1024 }, (err, stdout) => {
+    execFile(file, args, { timeout: timeoutMs, windowsHide: true, maxBuffer: EXEC_MAX_BUFFER_BYTES }, (err, stdout) => {
       if (err) reject(err);
       else resolve(stdout);
     });
@@ -108,23 +110,31 @@ export async function listProcesses(platform: NodeJS.Platform = process.platform
  * them to that root. A process whose parent has exited is re-parented by the
  * OS (to init or nothing) and is no longer found: see the README limits.
  */
-export function descendantsOf(roots: Iterable<number>, table: readonly ProcessRow[]): Map<number, number> {
+function buildChildIndex(table: readonly ProcessRow[]): Map<number, number[]> {
   const children = new Map<number, number[]>();
   for (const { pid, ppid } of table) {
-    if (pid === ppid) continue; // Windows' System Idle Process is its own parent.
-    const list = children.get(ppid);
-    if (list) list.push(pid);
-    else children.set(ppid, [pid]);
+    if (pid === ppid) continue;
+    const list = children.get(ppid) ?? [];
+    list.push(pid);
+    children.set(ppid, list);
   }
+  return children;
+}
+
+function markSubtree(root: number, children: Map<number, number[]>, owner: Map<number, number>): void {
+  const queue = [root];
+  while (queue.length > 0) {
+    const pid = queue.shift();
+    if (pid === undefined || owner.has(pid)) continue;
+    owner.set(pid, root);
+    queue.push(...(children.get(pid) ?? []));
+  }
+}
+
+/** Map every process descending from `roots` in `table` to its root PID. */
+export function descendantsOf(roots: Iterable<number>, table: readonly ProcessRow[]): Map<number, number> {
+  const children = buildChildIndex(table);
   const owner = new Map<number, number>();
-  for (const root of roots) {
-    const queue = [root];
-    while (queue.length > 0) {
-      const pid = queue.shift() as number;
-      if (owner.has(pid)) continue;
-      owner.set(pid, root);
-      queue.push(...(children.get(pid) ?? []));
-    }
-  }
+  for (const root of roots) markSubtree(root, children, owner);
   return owner;
 }

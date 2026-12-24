@@ -20,6 +20,7 @@ import type { StaticAnalysisResult, StaticFinding } from "./staticAnalyzer";
 
 export type RiskLevel = StaticAnalysisResult["riskLevel"];
 
+/** Static-scan result for one configured MCP server. */
 export interface ScannedServer {
   readonly name: string;
   /** Hidden or look-alike characters in the name (hiddenText.ts kinds), e.g. `mixed-script` for a Cyrillic letter in a Latin word. */
@@ -34,6 +35,7 @@ export interface ScannedServer {
   readonly findings: readonly StaticFinding[];
 }
 
+/** Static-scan results grouped under one discovered MCP config file. */
 export interface ScannedConfig {
   readonly harness: string;
   readonly label: string;
@@ -42,6 +44,7 @@ export interface ScannedConfig {
   readonly servers: readonly ScannedServer[];
 }
 
+/** Complete read-only static scan report across all discovered MCP configs. */
 export interface ScanReport {
   readonly workspace?: string;
   readonly searched: readonly { readonly harness: string; readonly label: string; readonly filePath: string }[];
@@ -50,6 +53,7 @@ export interface ScanReport {
   readonly counts: Readonly<Record<RiskLevel, number>>;
 }
 
+/** Options controlling MCP config discovery and static scanning. */
 export interface ScanOptions extends DiscoveryOptions {
   readonly host?: Host;
   /** Where server sources are scanned. Default: a worker thread with a deadline per server, closed when the scan ends. */
@@ -63,45 +67,45 @@ function safeFinding(finding: StaticFinding): StaticFinding {
 }
 
 /** Discover and scan. Read-only: nothing on disk is written. */
+function toScannedServer(server: McpServerConfig, result: StaticAnalysisResult): ScannedServer {
+  return {
+    name: server.name,
+    nameFlags: findHidden(server.name).map((f) => f.kind),
+    transport: server.transport,
+    target: server.command ?? (server.url ? redactUrl(server.url) : ""),
+    riskLevel: result.riskLevel,
+    summary: result.scanned ? result.summary : `Not scanned: ${result.reason ?? "unknown reason"}.`,
+    ...(result.scanned && result.sourcePath !== undefined ? { sourcePath: result.sourcePath } : {}),
+    findings: result.findings.map(safeFinding),
+  };
+}
+
+async function scanConfigFile(
+  config: { harness: string; label: string; filePath: string; scope: ConfigScope; servers: readonly McpServerConfig[] },
+  audit: (server: McpServerConfig, scope: ConfigScope) => Promise<StaticAnalysisResult>,
+  counts: Record<RiskLevel, number>,
+): Promise<ScannedConfig> {
+  const servers: ScannedServer[] = [];
+  for (const server of config.servers) {
+    const result = await audit(server, config.scope);
+    counts[result.riskLevel] += 1;
+    servers.push(toScannedServer(server, result));
+  }
+  return { harness: config.harness, label: config.label, filePath: config.filePath, scope: config.scope, servers };
+}
+
+/** Discover MCP configs and run a read-only static scan of every configured server. */
 export async function runScan(options: ScanOptions): Promise<ScanReport> {
   const host = options.host ?? currentHost();
   const discovery = discoverMcpConfigs(options, host);
   const counts: Record<RiskLevel, number> = { critical: 0, high: 0, medium: 0, clean: 0, "not-scanned": 0 };
   const context = { ...(options.workspaceRoot !== undefined ? { workspaceRoot: options.workspaceRoot } : {}), platform: host.platform, confineWorkspaceSources: true };
   const scanner = options.scanner ?? createSourceScanner();
-  // Many servers often start the same script; scan each source once per run.
-  const cache = new Map<string, Promise<StaticAnalysisResult>>();
-  const audit = async (server: McpServerConfig, scope: ConfigScope): Promise<StaticAnalysisResult> => {
-    const key = JSON.stringify([scope, server.transport, server.command, server.args, server.url, (server.raw as Record<string, unknown>)?.["cwd"]]);
-    let pending = cache.get(key);
-    if (!pending) {
-      pending = auditServer(server, scope, context, scanner);
-      cache.set(key, pending);
-    }
-    return { ...(await pending), serverName: server.name };
-  };
+  const audit = makeCachedAuditor(context, scanner);
 
   const configs: ScannedConfig[] = [];
   try {
-    for (const config of discovery.configs) {
-      const servers: ScannedServer[] = [];
-      for (const server of config.servers) {
-        const result = await audit(server, config.scope);
-        counts[result.riskLevel] += 1;
-        servers.push({
-          name: server.name,
-          nameFlags: findHidden(server.name).map((f) => f.kind),
-          transport: server.transport,
-          target: server.command ?? (server.url ? redactUrl(server.url) : ""),
-          riskLevel: result.riskLevel,
-          // The analyzer's own not-scanned text mentions runtime monitoring, which the CLI does not do.
-          summary: result.scanned ? result.summary : `Not scanned: ${result.reason ?? "unknown reason"}.`,
-          ...(result.scanned && result.sourcePath !== undefined ? { sourcePath: result.sourcePath } : {}),
-          findings: result.findings.map(safeFinding),
-        });
-      }
-      configs.push({ harness: config.harness, label: config.label, filePath: config.filePath, scope: config.scope, servers });
-    }
+    for (const config of discovery.configs) configs.push(await scanConfigFile(config, audit, counts));
   } finally {
     if (!options.scanner) await scanner.close();
   }
@@ -112,5 +116,15 @@ export async function runScan(options: ScanOptions): Promise<ScanReport> {
     configs,
     problems: discovery.problems,
     counts,
+  };
+}
+
+function makeCachedAuditor(context: { workspaceRoot?: string; platform: NodeJS.Platform; confineWorkspaceSources: boolean }, scanner: SourceScanner): (server: McpServerConfig, scope: ConfigScope) => Promise<StaticAnalysisResult> {
+  const cache = new Map<string, Promise<StaticAnalysisResult>>();
+  return async (server, scope) => {
+    const key = JSON.stringify([scope, server.transport, server.command, server.args, server.url, (server.raw as Record<string, unknown>)?.["cwd"]]);
+    const pending = cache.get(key) ?? auditServer(server, scope, context, scanner);
+    cache.set(key, pending);
+    return { ...(await pending), serverName: server.name };
   };
 }

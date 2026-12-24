@@ -12,10 +12,12 @@
  */
 
 import * as fs from "fs";
+import { readBoundedUtf8 } from "./boundedRead";
 import { parseConfigText, unreadableReason, type ConfigFormat } from "./configFormats";
 import { sourceInfo, type ConfigLocation, type ConfigScope, type McpConfigSource } from "./configSources";
 import { staysInside } from "./pathContainment";
 
+/** Normalized configuration for a single MCP server parsed from a client config file. */
 export interface McpServerConfig {
   /** Server name / key */
   name: string;
@@ -37,6 +39,7 @@ export interface McpServerConfig {
   path: readonly string[];
 }
 
+/** A discovered MCP client config file and its parsed servers. */
 export interface McpConfig {
   servers: McpServerConfig[];
   /** Absolute path to the config file */
@@ -68,27 +71,38 @@ export interface ConfigProblem {
  * account state and history and can pass 8 MiB; a 64 MiB cap leaves room for
  * that while keeping a hostile multi-gigabyte file out of memory.
  */
-export const MAX_CONFIG_BYTES = 64 * 1024 * 1024;
+const BYTES_PER_MIB = 1024 * 1024;
+export const MAX_CONFIG_BYTES = 64 * BYTES_PER_MIB;
 
 type ReadOutcome = { text: string } | { problem: string } | null;
 
 /** The file's text, or why it was not read; null when there is no file. */
-function readText(location: ConfigLocation): ReadOutcome {
-  let stat: fs.Stats;
+function checkStatProblem(location: ConfigLocation, stat: fs.Stats): string | null {
+  if (!stat.isFile()) return "not a regular file";
+  if (stat.size > MAX_CONFIG_BYTES) return `larger than ${MAX_CONFIG_BYTES / BYTES_PER_MIB} MiB`;
+  if (location.confineTo && !staysInside(location.filePath, location.confineTo)) {
+    return `links to a file outside the workspace (${location.confineTo}), so it was not read`;
+  }
+  return null;
+}
+
+function statLocation(filePath: string): { stat: fs.Stats } | { problem: string } | null {
   try {
-    stat = fs.statSync(location.filePath);
+    return { stat: fs.statSync(filePath) };
   } catch (err) {
     const code = (err as NodeJS.ErrnoException).code;
     if (code === "ENOENT" || code === "ENOTDIR") return null;
     return { problem: err instanceof Error ? err.message : String(err) };
   }
-  if (!stat.isFile()) return { problem: "not a regular file" };
-  if (stat.size > MAX_CONFIG_BYTES) return { problem: `larger than ${MAX_CONFIG_BYTES / (1024 * 1024)} MiB` };
-  if (location.confineTo && !staysInside(location.filePath, location.confineTo)) {
-    return { problem: `links to a file outside the workspace (${location.confineTo}), so it was not read` };
-  }
+}
+
+function readText(location: ConfigLocation): ReadOutcome {
+  const st = statLocation(location.filePath);
+  if (st === null || "problem" in st) return st;
+  const problem = checkStatProblem(location, st.stat);
+  if (problem !== null) return { problem };
   try {
-    return { text: fs.readFileSync(location.filePath, "utf-8") };
+    return { text: readBoundedUtf8(location.filePath, MAX_CONFIG_BYTES) };
   } catch (err) {
     return { problem: err instanceof Error ? err.message : String(err) };
   }
@@ -117,16 +131,33 @@ export function readConfigAt(location: ConfigLocation, problems: ConfigProblem[]
   const raw = parsed.value;
   if (!isRecord(raw)) return fail("the top level is not an object");
 
+  const resolved = findServersInConfig(location, raw);
+  if (resolved.error !== undefined) return fail(resolved.error);
+  if (resolved.servers.length === 0) return null;
+  return {
+    servers: resolved.servers,
+    filePath,
+    source: location.source,
+    scope: location.scope,
+    label: location.label,
+    harness: info.harness,
+    format: info.format,
+    rewritable: info.rewritable,
+    raw,
+    text: read.text,
+  };
+}
+
+function findServersInConfig(location: ConfigLocation, raw: Record<string, unknown>): { servers: McpServerConfig[]; error?: string } {
   for (const mapPath of candidateMaps(location, raw)) {
     const found = valueAt(raw, mapPath);
-    if (found.unreadable) return fail(found.unreadable);
+    if (found.unreadable) return { servers: [], error: found.unreadable };
     if (!isRecord(found.value)) continue;
-    if (INCLUDE in found.value) return fail(includeReason(mapPath));
+    if (INCLUDE in found.value) return { servers: [], error: includeReason(mapPath) };
     const servers = parseServerMap(found.value, location.source, mapPath);
-    if (servers.length === 0) continue;
-    return { servers, filePath, source: location.source, scope: location.scope, label: location.label, harness: info.harness, format: info.format, rewritable: info.rewritable, raw, text: read.text };
+    if (servers.length > 0) return { servers };
   }
-  return null;
+  return { servers: [] };
 }
 
 /** Read every location in order, collecting the configs that list servers and the files that could not be read. */
@@ -147,9 +178,9 @@ function candidateMaps(location: ConfigLocation, raw: Record<string, unknown>): 
   if (!location.projectKey) return location.serverMaps;
   const projects = raw["projects"];
   if (!isRecord(projects)) return [];
-  const want = normalizeProjectPath(location.projectKey.path, location.projectKey.caseInsensitive);
-  // The last matching key wins, as a repeated key does when the file is parsed.
-  const key = Object.keys(projects).filter((k) => normalizeProjectPath(k, location.projectKey!.caseInsensitive) === want).pop();
+  const { caseInsensitive } = location.projectKey;
+  const want = normalizeProjectPath(location.projectKey.path, caseInsensitive);
+  const key = Object.keys(projects).filter((k) => normalizeProjectPath(k, caseInsensitive) === want).pop();
   return key === undefined ? [] : location.serverMaps.map((mapPath) => ["projects", key, ...mapPath]);
 }
 
@@ -203,42 +234,46 @@ function urlOf(entry: Record<string, unknown>): string | undefined {
 }
 
 /** Work out a server's transport from `type` / `transport`, or from `command` / `url`. */
+function declaredTransport(entry: Record<string, unknown>): McpServerConfig["transport"] | undefined {
+  const raw = typeof entry["type"] === "string" ? entry["type"] : typeof entry["transport"] === "string" ? entry["transport"] : undefined;
+  if (raw === undefined) return undefined;
+  const named = TRANSPORT_NAMES.get(raw);
+  if (named === undefined) return "unknown";
+  return named !== "stdio" || typeof entry["command"] === "string" ? named : undefined;
+}
+
 function transportOf(entry: Record<string, unknown>): McpServerConfig["transport"] {
-  const declared = typeof entry["type"] === "string" ? entry["type"] : typeof entry["transport"] === "string" ? entry["transport"] : undefined;
-  if (declared !== undefined) {
-    const named = TRANSPORT_NAMES.get(declared);
-    if (named === undefined) return "unknown";
-    if (named !== "stdio" || typeof entry["command"] === "string") return named;
-  }
+  const declared = declaredTransport(entry);
+  if (declared !== undefined) return declared;
   if (typeof entry["command"] === "string") return "stdio";
   const url = urlOf(entry);
-  if (url !== undefined) return url.includes("sse") ? "sse" : "http";
-  return "unknown";
+  return url === undefined ? "unknown" : url.includes("sse") ? "sse" : "http";
+}
+
+function parseServerEntry(name: string, entry: Record<string, unknown>, source: McpConfigSource, mapPath: readonly string[]): McpServerConfig {
+  const command = typeof entry["command"] === "string" ? entry["command"] : undefined;
+  const args = Array.isArray(entry["args"]) ? entry["args"].filter((a): a is string => typeof a === "string") : undefined;
+  const env = isRecord(entry["env"]) ? (entry["env"] as Record<string, string>) : undefined;
+  const url = urlOf(entry);
+  return {
+    name,
+    transport: transportOf(entry),
+    ...(command !== undefined ? { command } : {}),
+    ...(args !== undefined ? { args } : {}),
+    ...(env !== undefined ? { env } : {}),
+    ...(url !== undefined ? { url } : {}),
+    source,
+    raw: entry,
+    path: [...mapPath, name],
+  };
 }
 
 function parseServerMap(map: Record<string, unknown>, source: McpConfigSource, mapPath: readonly string[]): McpServerConfig[] {
   const servers: McpServerConfig[] = [];
-
   for (const [name, entry] of Object.entries(map)) {
     if (!isRecord(entry)) continue;
-    // At the top level of a Cursor file, only objects that look like servers count.
     if (mapPath.length === 0 && typeof entry["command"] !== "string" && typeof entry["url"] !== "string") continue;
-
-    const command = typeof entry["command"] === "string" ? entry["command"] : undefined;
-    const args = Array.isArray(entry["args"]) ? entry["args"].filter((a): a is string => typeof a === "string") : undefined;
-    const env = isRecord(entry["env"]) ? (entry["env"] as Record<string, string>) : undefined;
-    const url = urlOf(entry);
-    servers.push({
-      name,
-      transport: transportOf(entry),
-      ...(command !== undefined ? { command } : {}),
-      ...(args !== undefined ? { args } : {}),
-      ...(env !== undefined ? { env } : {}),
-      ...(url !== undefined ? { url } : {}),
-      source,
-      raw: entry,
-      path: [...mapPath, name],
-    });
+    servers.push(parseServerEntry(name, entry, source, mapPath));
   }
 
   return servers;

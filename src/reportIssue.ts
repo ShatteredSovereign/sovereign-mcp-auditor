@@ -35,20 +35,26 @@ export const OPEN_ACTION = "Open on GitHub";
 export const COPY_ACTION = "Copy text";
 
 /** Ask the questions for one kind of report; undefined if the user dismissed any required one. */
+async function askRequired(ui: ReportIssueUi, prompt: string): Promise<string | undefined> {
+  const answer = (await ui.ask(prompt))?.trim();
+  return answer && answer.length > 0 ? answer : undefined;
+}
+
+async function gatherBug(ui: ReportIssueUi, title: string, description: string): Promise<FeedbackInput | undefined> {
+  const expected = await askRequired(ui, "What did you expect instead?");
+  if (!expected) return undefined;
+  const steps = await askRequired(ui, "Steps or a minimal example to reproduce");
+  return steps ? { kind: "bug", title, description, expected, steps } : undefined;
+}
+
 async function gather(ui: ReportIssueUi, kind: FeedbackKind): Promise<FeedbackInput | undefined> {
-  const title = (await ui.ask("Title (one line)"))?.trim();
-  if (title === undefined || title === "") return undefined;
-  const description = (await ui.ask(kind === "bug" ? "What happened?" : "What problem are you trying to solve?"))?.trim();
-  if (description === undefined || description === "") return undefined;
-  if (kind === "bug") {
-    const expected = (await ui.ask("What did you expect instead?"))?.trim();
-    if (expected === undefined || expected === "") return undefined;
-    const steps = (await ui.ask("Steps or a minimal example to reproduce"))?.trim();
-    if (steps === undefined || steps === "") return undefined;
-    return { kind, title, description, expected, steps };
-  }
+  const title = await askRequired(ui, "Title (one line)");
+  if (!title) return undefined;
+  const description = await askRequired(ui, kind === "bug" ? "What happened?" : "What problem are you trying to solve?");
+  if (!description) return undefined;
+  if (kind === "bug") return gatherBug(ui, title, description);
   const proposal = (await ui.ask("What would you like to see? (optional)"))?.trim();
-  return { kind, title, description, ...(proposal === undefined || proposal === "" ? {} : { proposal }) };
+  return { kind, title, description, ...(proposal ? { proposal } : {}) };
 }
 
 /**

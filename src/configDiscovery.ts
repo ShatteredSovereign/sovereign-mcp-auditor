@@ -9,6 +9,7 @@ import * as os from "os";
 import { configLocations, sourceInfo, type ConfigLocation } from "./configSources";
 import { readConfigs, type ConfigProblem, type McpConfig } from "./configFile";
 
+/** Options controlling which MCP config scopes and directories are searched. */
 export interface DiscoveryOptions {
   /** The workspace folder; without one only user-level files are read. */
   readonly workspaceRoot?: string;
@@ -31,6 +32,7 @@ export interface Host {
   readonly env: Readonly<Record<string, string | undefined>>;
 }
 
+/** Result of discovering MCP client configuration files on the host. */
 export interface Discovery {
   /** Every file that was looked for, found or not, in order. */
   readonly searched: readonly ConfigLocation[];
@@ -40,8 +42,9 @@ export interface Discovery {
   readonly problems: readonly ConfigProblem[];
 }
 
-export function currentHost(): Host {
-  return { platform: process.platform, home: os.homedir(), env: process.env };
+/** Build a Host descriptor from the current platform/home and an optional environment map. */
+export function currentHost(env: Readonly<Record<string, string | undefined>> = {}): Host {
+  return { platform: process.platform, home: os.homedir(), env };
 }
 
 /** Find and read the MCP configs for `options.workspaceRoot`. Never throws for a bad file; see {@link Discovery.problems}. */

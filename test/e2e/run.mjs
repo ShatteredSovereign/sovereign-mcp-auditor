@@ -229,7 +229,7 @@ async function main() {
     let vsix = process.env.AUDITOR_E2E_VSIX;
     if (!vsix) {
       vsix = join(work, "auditor.vsix");
-      sh("npx", ["--no-install", "vsce", "package", "--out", vsix], { cwd: repoRoot });
+      sh(process.execPath, [join(repoRoot, "scripts", "package-vsix.mjs"), "--out", vsix], { cwd: repoRoot });
     }
 
     log("downloading VS Code");
@@ -277,11 +277,12 @@ async function main() {
 
     log("installed the .vsix; launching VS Code");
     // If the driver has not reached the first UI check a minute in, save the screen (macOS) while VS Code is still up.
+    const SLOW_START_WATCHDOG_MS = 60_000;
     const slowStart = setTimeout(() => {
       if (existsSync(join(artifacts, "ready-for-idle-ui"))) return;
       log("driver has not reached the first UI check after 60 s; saving the screen");
       captureStuckState();
-    }, 60000);
+    }, SLOW_START_WATCHDOG_MS);
     slowStart.unref();
     let testsFinished = false;
     /** Wait for the driver's signal, run `checks`, record them, and release the driver. */

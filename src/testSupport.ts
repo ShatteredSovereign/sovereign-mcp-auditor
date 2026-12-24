@@ -12,6 +12,9 @@ import type { Readable } from "stream";
 import { Worker } from "worker_threads";
 
 /** Create an empty temporary directory. The caller removes it with {@link removeDir}. */
+const DEFAULT_WAIT_TIMEOUT_MS = 4_000;
+
+/** Create an isolated temporary directory for tests and return its path. */
 export function makeTempDir(label: string): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), `mcp-auditor-${label}-`));
 }
@@ -120,7 +123,7 @@ parentPort.postMessage(times);
  *
  * @param setup body of a function that receives `require` and returns `(text) => void`
  */
-export async function timeInWorker(setup: string, inputs: readonly LabelledInput[], what: string, deadlineMs = 4_000): Promise<Timing> {
+export async function timeInWorker(setup: string, inputs: readonly LabelledInput[], what: string, deadlineMs = DEFAULT_WAIT_TIMEOUT_MS): Promise<Timing> {
   const worker = new Worker(TIMING_WORKER, { eval: true, workerData: { setup, inputs } });
   let timer: NodeJS.Timeout | undefined;
   try {

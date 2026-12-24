@@ -17,7 +17,7 @@ function context(): { subscriptions: Array<{ dispose(): void }>; globalState: { 
   };
 }
 
-const tick = (): Promise<void> => new Promise((r) => setTimeout(r, 5));
+const tick = (): Promise<void> => new Promise<void>((r) => setImmediate(r));
 
 describe("registerStarPrompt (VS Code wiring)", () => {
   beforeEach(() => fake.reset());

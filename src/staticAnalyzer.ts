@@ -9,12 +9,14 @@
 
 import * as fs from "fs";
 import * as path from "path";
+import { readBoundedUtf8 } from "./boundedRead";
 import { languageFor, stripSource, type SourceLanguage } from "./sourceStripper";
-import { COMBINATION_LINE_SPAN, COMBINATION_RULES, DANGER_PATTERNS } from "./staticRules";
+import { COMBINATION_LINE_SPAN, COMBINATION_RULES, DANGER_PATTERNS, type StaticSeverity } from "./staticRules";
 
+/** One capability or risk finding from static analysis of MCP server source code. */
 export interface StaticFinding {
   /** `info` findings are context (a URL in a string, say) and do not raise the risk level. */
-  severity: "critical" | "high" | "medium" | "info";
+  severity: StaticSeverity;
   category: string;
   description: string;
   file?: string;
@@ -22,6 +24,7 @@ export interface StaticFinding {
   snippet?: string;
 }
 
+/** Aggregate static-analysis report for one MCP server's source files. */
 export interface StaticAnalysisResult {
   serverName: string;
   sourcePath: string;
@@ -64,8 +67,7 @@ export function scanFile(filePath: string, budgetMs = FILE_SCAN_BUDGET_MS): Text
   if (!language) return { findings: [], complete: true };
   let content: string;
   try {
-    if (fs.statSync(filePath).size > MAX_FILE_BYTES) return null;
-    content = fs.readFileSync(filePath, "utf-8");
+    content = readBoundedUtf8(filePath, MAX_FILE_BYTES);
   } catch {
     return null;
   }
@@ -81,38 +83,86 @@ export function scanText(content: string, language: SourceLanguage, filePath?: s
  * Run every rule for `language` over `content` with comments blanked out.
  * Stops between rules, or every few hundred matches, once `budgetMs` is spent.
  */
-export function scanSource(content: string, language: SourceLanguage, filePath?: string, budgetMs = FILE_SCAN_BUDGET_MS): TextScan {
-  const deadline = performance.now() + budgetMs;
-  const { code, codeWithoutStrings } = stripSource(content, language);
-  const lines = content.split("\n");
-  const lineOf = lineFinder(code);
-  const findings: StaticFinding[] = [];
-  const seen = new Set<string>();
-  const add = (finding: Omit<StaticFinding, "file" | "snippet">): void => {
-    const key = `${finding.category}:${finding.line ?? 0}`;
-    if (seen.has(key)) return;
-    seen.add(key);
-    const snippet = finding.line ? lines[finding.line - 1]?.trim().slice(0, 120) : undefined;
-    findings.push({ ...finding, ...(filePath !== undefined ? { file: filePath } : {}), ...(snippet !== undefined ? { snippet } : {}) });
-  };
+interface ScanRuleState {
+  readonly deadline: number;
+  readonly code: string;
+  readonly codeWithoutStrings: string;
+  readonly lines: readonly string[];
+  readonly lineOf: (offset: number) => number;
+  readonly findings: StaticFinding[];
+  readonly seen: Set<string>;
+  readonly filePath?: string;
+}
 
+function addStaticFinding(state: ScanRuleState, finding: Omit<StaticFinding, "file" | "snippet">): boolean {
+  const key = `${finding.category}:${finding.line ?? 0}`;
+  if (state.seen.has(key)) return false;
+  state.seen.add(key);
+  const snippet = finding.line ? state.lines[finding.line - 1]?.trim().slice(0, 120) : undefined;
+  state.findings.push({
+    ...finding,
+    ...(state.filePath !== undefined ? { file: state.filePath } : {}),
+    ...(snippet !== undefined ? { snippet } : {}),
+  });
+  return true;
+}
+
+function shouldSkipRule(state: ScanRuleState, check: (typeof DANGER_PATTERNS)[number], language: SourceLanguage): boolean {
+  if (check.languages && !check.languages.includes(language)) return true;
+  return Boolean(check.requires && !check.requires.test(state.code));
+}
+
+function compileGlobalPattern(re: RegExp): RegExp {
+  return new RegExp(re.source, re.flags.includes("g") ? re.flags : re.flags + "g");
+}
+
+function recordRuleMatch(state: ScanRuleState, check: (typeof DANGER_PATTERNS)[number], match: RegExpExecArray): boolean {
+  if (check.validate && !check.validate(match)) return false;
+  return addStaticFinding(state, {
+    severity: check.severity,
+    category: check.category,
+    description: check.description,
+    line: state.lineOf(match.index ?? 0),
+  });
+}
+
+const DEADLINE_CHECK_STRIDE = 256;
+
+function isPastRuleDeadline(matches: number, deadline: number): boolean {
+  return matches % DEADLINE_CHECK_STRIDE === 0 && performance.now() > deadline;
+}
+
+function runSingleRule(state: ScanRuleState, check: (typeof DANGER_PATTERNS)[number], language: SourceLanguage): boolean {
+  if (shouldSkipRule(state, check, language)) return true;
+  const target = check.ignoreStrings ? state.codeWithoutStrings : state.code;
+  let kept = 0;
+  let matches = 0;
+  for (const match of target.matchAll(compileGlobalPattern(check.pattern))) {
+    if (isPastRuleDeadline(++matches, state.deadline)) return false;
+    if (recordRuleMatch(state, check, match) && ++kept >= MAX_FINDINGS_PER_RULE) break;
+  }
+  return true;
+}
+
+/** Run all static-analysis rules for `language` over `content` within `budgetMs`. */
+export function scanSource(content: string, language: SourceLanguage, filePath?: string, budgetMs = FILE_SCAN_BUDGET_MS): TextScan {
+  const { code, codeWithoutStrings } = stripSource(content, language);
+  const state: ScanRuleState = {
+    deadline: performance.now() + budgetMs,
+    code,
+    codeWithoutStrings,
+    lines: content.split("\n"),
+    lineOf: lineFinder(code),
+    findings: [],
+    seen: new Set<string>(),
+    ...(filePath !== undefined ? { filePath } : {}),
+  };
   for (const check of DANGER_PATTERNS) {
-    if (performance.now() > deadline) return { findings: combine(findings, filePath), complete: false };
-    if (check.languages && !check.languages.includes(language)) continue;
-    if (check.requires && !check.requires.test(code)) continue;
-    const pattern = new RegExp(check.pattern.source, check.pattern.flags.includes("g") ? check.pattern.flags : check.pattern.flags + "g");
-    let kept = 0;
-    let matches = 0;
-    const target = check.ignoreStrings ? codeWithoutStrings : code;
-    for (const match of target.matchAll(pattern)) {
-      if (++matches % 256 === 0 && performance.now() > deadline) return { findings: combine(findings, filePath), complete: false };
-      if (check.validate && !check.validate(match)) continue;
-      const before = findings.length;
-      add({ severity: check.severity, category: check.category, description: check.description, line: lineOf(match.index ?? 0) });
-      if (findings.length > before && ++kept >= MAX_FINDINGS_PER_RULE) break;
+    if (performance.now() > state.deadline || !runSingleRule(state, check, language)) {
+      return { findings: combine(state.findings, filePath), complete: false };
     }
   }
-  return { findings: combine(findings, filePath), complete: true };
+  return { findings: combine(state.findings, filePath), complete: true };
 }
 
 /** Signal-only categories: inputs to combinations, never reported themselves. */
@@ -124,15 +174,25 @@ function combine(findings: StaticFinding[], filePath?: string): StaticFinding[] 
 }
 
 /** Add one finding per {@link COMBINATION_RULES} entry whose two signals occur within {@link COMBINATION_LINE_SPAN} lines. */
+function findCombinationLine(findings: readonly StaticFinding[], cats: readonly [string, string]): number | undefined {
+  const a = findings.filter((f) => f.category === cats[0]).map((f) => f.line ?? 0);
+  const b = findings.filter((f) => f.category === cats[1]).map((f) => f.line ?? 0);
+  return a.find((x) => b.some((y) => Math.abs(x - y) <= COMBINATION_LINE_SPAN));
+}
+
 function withCombinations(findings: StaticFinding[], filePath?: string): StaticFinding[] {
-  const linesOf = (category: string): number[] => findings.filter((f) => f.category === category).map((f) => f.line ?? 0);
   for (const rule of COMBINATION_RULES) {
-    const [a, b] = rule.all.map(linesOf);
-    // At most MAX_FINDINGS_PER_RULE lines each, so the pairwise check stays small.
-    const line = a && b ? a.find((x) => b.some((y) => Math.abs(x - y) <= COMBINATION_LINE_SPAN)) : undefined;
+    const line = findCombinationLine(findings, rule.all);
     if (line === undefined) continue;
     const snippet = findings.find((f) => f.category === rule.all[0] && f.line === line)?.snippet;
-    findings.push({ severity: rule.severity, category: rule.category, description: rule.description, ...(filePath !== undefined ? { file: filePath } : {}), line, ...(snippet !== undefined ? { snippet } : {}) });
+    findings.push({
+      severity: rule.severity,
+      category: rule.category,
+      description: rule.description,
+      ...(filePath !== undefined ? { file: filePath } : {}),
+      line,
+      ...(snippet !== undefined ? { snippet } : {}),
+    });
   }
   return findings;
 }
@@ -154,27 +214,25 @@ function lineFinder(code: string): (offset: number) => number {
 }
 
 /** Scannable files under `dir`, skipping dependency and build folders. Counts folders it could not list. */
-function walkDir(dir: string, unreadable: string[], depth = 0): string[] {
-  if (depth > 5) return []; // Don't go too deep
+const SKIP_DIRS = new Set(["node_modules", ".git", "dist", "build", "out", ".venv", "venv", "__pycache__", "target", "vendor"]);
 
-  const files: string[] = [];
-  let entries: fs.Dirent[];
+function readDirEntries(dir: string, unreadable: string[]): fs.Dirent[] {
   try {
-    entries = fs.readdirSync(dir, { withFileTypes: true });
+    return fs.readdirSync(dir, { withFileTypes: true });
   } catch {
     unreadable.push(dir);
-    return files;
+    return [];
   }
-  for (const entry of entries) {
-    if (["node_modules", ".git", "dist", "build", "out", ".venv", "venv", "__pycache__", "target", "vendor"].includes(entry.name)) {
-      continue;
-    }
+}
+
+function walkDir(dir: string, unreadable: string[], depth = 0): string[] {
+  if (depth > 5) return [];
+  const files: string[] = [];
+  for (const entry of readDirEntries(dir, unreadable)) {
+    if (SKIP_DIRS.has(entry.name)) continue;
     const fullPath = path.join(dir, entry.name);
-    if (entry.isDirectory()) {
-      files.push(...walkDir(fullPath, unreadable, depth + 1));
-    } else if (entry.isFile() && SCANNABLE_EXTENSIONS.has(path.extname(entry.name))) {
-      files.push(fullPath);
-    }
+    if (entry.isDirectory()) files.push(...walkDir(fullPath, unreadable, depth + 1));
+    else if (entry.isFile() && SCANNABLE_EXTENSIONS.has(path.extname(entry.name))) files.push(fullPath);
   }
   return files;
 }
@@ -199,21 +257,8 @@ export function notScanned(serverName: string, sourcePath: string, reason: strin
   };
 }
 
-export function analyzeServerSource(serverName: string, sourcePath: string): StaticAnalysisResult {
-  let stat: fs.Stats;
-  try {
-    stat = fs.statSync(sourcePath);
-  } catch {
-    return notScanned(serverName, sourcePath, `${sourcePath} was not found`);
-  }
-  if (!stat.isDirectory() && !SCANNABLE_EXTENSIONS.has(path.extname(sourcePath))) {
-    return notScanned(serverName, sourcePath, `${path.basename(sourcePath)} is not a source file the scanner reads`);
-  }
-
-  const unreadable: string[] = [];
-  const filesToScan = stat.isDirectory() ? walkDir(sourcePath, unreadable) : [sourcePath];
-
-  const allFindings: StaticFinding[] = [];
+function scanAllFiles(filesToScan: readonly string[], unreadable: string[]): { findings: StaticFinding[]; incomplete: string[]; scannedCount: number } {
+  const findings: StaticFinding[] = [];
   const incomplete: string[] = [];
   let scannedCount = 0;
   for (const file of filesToScan) {
@@ -224,85 +269,66 @@ export function analyzeServerSource(serverName: string, sourcePath: string): Sta
     }
     scannedCount += 1;
     if (!scan.complete) incomplete.push(file);
-    allFindings.push(...scan.findings);
+    findings.push(...scan.findings);
   }
+  return { findings, incomplete, scannedCount };
+}
+
+function buildStaticSummary(
+  scannedCount: number,
+  riskLevel: Exclude<StaticAnalysisResult["riskLevel"], "not-scanned">,
+  findings: readonly StaticFinding[],
+  extra: { unreadable: number; incomplete: number },
+): string {
+  const count = (sev: StaticFinding["severity"]) => findings.filter((f) => f.severity === sev).length;
+  const riskPart =
+    riskLevel === "clean"
+      ? "No security concerns found."
+      : `Found ${(["critical", "high", "medium"] as const).filter((s) => count(s) > 0).map((s) => `${count(s)} ${s}`).join(", ")} risk(s).`;
+  const notes = [
+    count("info") > 0 ? `${count("info")} external URL(s) noted.` : "",
+    extra.unreadable > 0 ? `${extra.unreadable} file(s) or folder(s) could not be read and were not scanned.` : "",
+    extra.incomplete > 0 ? `${extra.incomplete} file(s) took longer than ${FILE_SCAN_BUDGET_MS / 1000} s and were only partly scanned.` : "",
+  ].filter(Boolean);
+  return [`Scanned ${scannedCount} file(s).`, riskPart, ...notes].join(" ");
+}
+
+/** Statically analyze an MCP server's source file or directory for risky capabilities. */
+export function analyzeServerSource(serverName: string, sourcePath: string): StaticAnalysisResult {
+  const stat = statSourceTarget(serverName, sourcePath);
+  if ("scanned" in stat) return stat;
+  const unreadable: string[] = [];
+  const filesToScan = stat.isDirectory() ? walkDir(sourcePath, unreadable) : [sourcePath];
+  const { findings, incomplete, scannedCount } = scanAllFiles(filesToScan, unreadable);
   if (scannedCount === 0) {
     const why = filesToScan.length === 0 ? "no source files found" : `none of the ${filesToScan.length} source file(s) could be read`;
     return notScanned(serverName, sourcePath, why);
   }
-
-  // Sort by severity
   const severityOrder = { critical: 0, high: 1, medium: 2, info: 3 };
-  allFindings.sort((a, b) => severityOrder[a.severity] - severityOrder[b.severity]);
-
-  const riskLevel = computeRiskLevel(allFindings);
-  const count = (severity: StaticFinding["severity"]) => allFindings.filter((f) => f.severity === severity).length;
-
-  let summary = `Scanned ${scannedCount} file(s). `;
-  if (riskLevel === "clean") {
-    summary += "No security concerns found.";
-  } else {
-    const parts: string[] = [];
-    for (const severity of ["critical", "high", "medium"] as const) {
-      if (count(severity) > 0) parts.push(`${count(severity)} ${severity}`);
-    }
-    summary += `Found ${parts.join(", ")} risk(s).`;
-  }
-  if (count("info") > 0) summary += ` ${count("info")} external URL(s) noted.`;
-  if (unreadable.length > 0) summary += ` ${unreadable.length} file(s) or folder(s) could not be read and were not scanned.`;
-  if (incomplete.length > 0) summary += ` ${incomplete.length} file(s) took longer than ${FILE_SCAN_BUDGET_MS / 1000} s and were only partly scanned.`;
-
+  findings.sort((a, b) => severityOrder[a.severity] - severityOrder[b.severity]);
+  const riskLevel = computeRiskLevel(findings);
   return {
     serverName,
     sourcePath,
     scanned: true,
-    findings: allFindings,
-    summary,
+    findings,
+    summary: buildStaticSummary(scannedCount, riskLevel, findings, { unreadable: unreadable.length, incomplete: incomplete.length }),
     riskLevel,
     ...(unreadable.length > 0 ? { reason: `not read: ${unreadable.slice(0, 5).join(", ")}${unreadable.length > 5 ? ", ..." : ""}` } : {}),
     ...(incomplete.length > 0 ? { incompleteFiles: incomplete } : {}),
   };
 }
 
-export function formatFindingsAsMarkdown(result: StaticAnalysisResult): string {
-  const lines: string[] = [];
-  lines.push(`## Static Analysis — ${result.serverName}`);
-  lines.push(`**Risk Level:** ${result.riskLevel.toUpperCase()}`);
-  lines.push(`**Summary:** ${result.summary}`);
-  lines.push("");
 
-  if (!result.scanned) {
-    lines.push(`_Not scanned${result.reason ? `: ${result.reason}` : ""}. Runtime monitoring only._`);
-    return lines.join("\n");
+function statSourceTarget(serverName: string, sourcePath: string): fs.Stats | StaticAnalysisResult {
+  let stat: fs.Stats;
+  try {
+    stat = fs.statSync(sourcePath);
+  } catch {
+    return notScanned(serverName, sourcePath, `${sourcePath} was not found`);
   }
-
-  if (result.findings.length === 0) {
-    lines.push("✅ No security concerns detected in source code.");
-    return lines.join("\n");
+  if (!stat.isDirectory() && !SCANNABLE_EXTENSIONS.has(path.extname(sourcePath))) {
+    return notScanned(serverName, sourcePath, `${path.basename(sourcePath)} is not a source file the scanner reads`);
   }
-
-  const byCategory = new Map<string, StaticFinding[]>();
-  for (const f of result.findings) {
-    if (!byCategory.has(f.category)) byCategory.set(f.category, []);
-    byCategory.get(f.category)!.push(f);
-  }
-
-  for (const [category, findings] of byCategory) {
-    const first = findings[0];
-    if (!first) continue;
-    const icon = { critical: "🔴", high: "🟠", medium: "🟡", info: "ℹ️" }[first.severity];
-    lines.push(`### ${icon} ${category} (${findings.length})`);
-    lines.push(first.description);
-    for (const f of findings.slice(0, 3)) {
-      if (f.file && f.line) {
-        lines.push(`- \`${path.basename(f.file)}:${f.line}\` — \`${f.snippet ?? ""}\``);
-      }
-    }
-    if (findings.length > 3) {
-      lines.push(`- _...and ${findings.length - 3} more_`);
-    }
-    lines.push("");
-  }
-
-  return lines.join("\n");
+  return stat;
 }

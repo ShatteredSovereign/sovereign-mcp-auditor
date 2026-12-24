@@ -34,6 +34,9 @@ import type { StaticFinding } from "./staticAnalyzer";
 type Severity = StaticFinding["severity"];
 type PathApi = typeof path.posix;
 
+const MAX_SARIF_MESSAGE_TARGET = 40;
+
+/** Options controlling SARIF 2.1.0 report serialization. */
 export interface SarifOptions {
   /** Folder file locations are relative to. */
   readonly root: string;
@@ -111,6 +114,7 @@ interface SarifRule {
   properties: { tags: string[]; precision: string; "security-severity"?: string };
 }
 
+/** Top-level SARIF 2.1.0 log object produced by {@link toSarif}. */
 export interface SarifLog {
   $schema: string;
   version: string;
@@ -128,7 +132,7 @@ function clean(text: string, max = MAX_TEXT): string {
   // Line breaks would let a value pose as several lines of a message.
   const shown = reveal(text)
     .replace(/[\t\r\n\u2028\u2029]+/g, " ")
-    .replace(EXTRA_HIDDEN, (ch) => `⟦U+${ch.codePointAt(0)!.toString(16).toUpperCase()}⟧`);
+    .replace(EXTRA_HIDDEN, (ch) => `⟦U+${(ch.codePointAt(0) ?? 0).toString(16).toUpperCase()}⟧`);
   const cut = shown.length > max ? `${shown.slice(0, max)}…` : shown;
   return cut.replace(LONE_SURROGATE, "\uFFFD");
 }
@@ -182,7 +186,7 @@ class RuleBook {
   rules(): SarifRule[] {
     return this.categories.map((category) => {
       const id = this.idFor(category);
-      const worst = this.index.get(id)!.worst;
+      const worst = this.index.get(id)?.worst ?? "info";
       // Own properties only: a category named "constructor" must not find Object's.
       const text = Object.prototype.hasOwnProperty.call(RULE_TEXT, category) ? RULE_TEXT[category] : { name: clean(category, 80), summary: `Finding category ${clean(category, 80)}` };
       const severity = SECURITY_SEVERITY[worst];
@@ -214,7 +218,8 @@ function locationFor(finding: StaticFinding, config: ScannedConfig, server: Scan
   if (uri === undefined) return { location: { logicalLocations } };
   // A line number only means something in the file it came from, not in the config file we fell back to.
   const inSource = sourceUri !== undefined;
-  const line = Number.isSafeInteger(finding.line) && finding.line! >= 1 && finding.line! <= 2 ** 31 - 1 ? finding.line! : undefined;
+  const rawLine = finding.line;
+  const line = typeof rawLine === "number" && Number.isSafeInteger(rawLine) && rawLine >= 1 && rawLine <= 2 ** 31 - 1 ? rawLine : undefined;
   const snippet = inSource && finding.snippet ? clean(finding.snippet, 200) : undefined;
   const region = inSource && line !== undefined ? { startLine: line, ...(snippet ? { snippet: { text: snippet } } : {}) } : undefined;
   return {
@@ -264,6 +269,7 @@ function notifications(report: ScanReport, ctx: Context): unknown[] {
   });
 }
 
+/** Convert a static {@link ScanReport} into a SARIF 2.1.0 log object. */
 export function toSarif(report: ScanReport, options: SarifOptions): SarifLog {
   const ctx: Context = { root: options.root, p: options.pathApi ?? path, rules: new RuleBook(), seen: new Map() };
   const results: SarifResult[] = [];
@@ -276,7 +282,7 @@ export function toSarif(report: ScanReport, options: SarifOptions): SarifLog {
         tool: {
           driver: {
             name: "sovereign-mcp-auditor",
-            version: clean(options.toolVersion, 40),
+            version: clean(options.toolVersion, MAX_SARIF_MESSAGE_TARGET),
             informationUri: REPO_URL,
             rules: ctx.rules.rules(),
           },

@@ -16,6 +16,12 @@ describe("parseProxyMessage", () => {
     expect(parseProxyMessage(line({}))).toBeNull();
   });
 
+  it("rejects Object.prototype property names as message types", () => {
+    expect(parseProxyMessage(line({ type: "toString" }))).toBeNull();
+    expect(parseProxyMessage(line({ type: "constructor" }))).toBeNull();
+    expect(parseProxyMessage(line({ type: "__proto__" }))).toBeNull();
+  });
+
   it("parses a request and defaults a missing server name", () => {
     const msg = parseProxyMessage(line({ type: "request", entryId: "e1", timestamp: 5, method: "tools/call", params: { a: 1 }, requestRaw: "{}" }));
     expect(msg).toEqual({ type: "request", initiator: "client", server: "unknown", entryId: "e1", timestamp: 5, method: "tools/call", params: { a: 1 }, requestRaw: "{}" });

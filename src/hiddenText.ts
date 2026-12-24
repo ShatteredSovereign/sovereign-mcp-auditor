@@ -25,6 +25,7 @@
 
 export type HiddenKind = "tag-characters" | "bidi-control" | "zero-width" | "ansi-escape" | "control-character" | "variation-selectors" | "mixed-script";
 
+/** One hidden-character or mixed-script finding detected in untrusted text. */
 export interface HiddenFinding {
   readonly kind: HiddenKind;
   readonly count: number;
@@ -104,7 +105,7 @@ function decodeTags(run: string): string {
 }
 
 function codePoint(ch: string): string {
-  return `U+${ch.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}`;
+  return `U+${(ch.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0")}`;
 }
 
 /**

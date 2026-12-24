@@ -14,6 +14,9 @@ import type { ReadOnlyDocs } from "./readOnlyDocs";
 import type { ToolListing } from "./toolCatalog";
 import type { AppBundle, AppReport, UiResources } from "./uiResources";
 
+const DEFAULT_SHORT_MAX = 60;
+
+/** Displays and notifies on MCP App UI resource findings inside VS Code. */
 export class UiResourceReport {
   private readonly announced = new Set<string>();
 
@@ -25,6 +28,17 @@ export class UiResourceReport {
 
   /** Re-check after something new was seen; notify about warnings not announced before. */
   async refresh(): Promise<void> {
+    const fresh = this.collectFreshWarnings();
+    if (fresh.length === 0) return;
+    const apps = [...new Set(fresh.map(({ app }) => `"${short(app.uri)}" from "${short(app.server)}"`))];
+    const choice = await vscode.window.showWarningMessage(
+      `MCP Auditor: ${fresh.length} warning(s) about MCP App UI ${apps.join(", ")}. First: ${short(fresh[0]?.message ?? "", 200)}`,
+      "Show Report",
+    );
+    if (choice === "Show Report") await this.show();
+  }
+
+  private collectFreshWarnings(): Array<{ app: AppReport; message: string }> {
     const fresh: Array<{ app: AppReport; message: string }> = [];
     for (const app of this.resources.apps(this.listings())) {
       for (const f of app.bundle?.findings ?? []) {
@@ -34,13 +48,7 @@ export class UiResourceReport {
         fresh.push({ app, message: f.message });
       }
     }
-    if (fresh.length === 0) return;
-    const apps = [...new Set(fresh.map(({ app }) => `"${short(app.uri)}" from "${short(app.server)}"`))];
-    const choice = await vscode.window.showWarningMessage(
-      `MCP Auditor: ${fresh.length} warning(s) about MCP App UI ${apps.join(", ")}. First: ${short(fresh[0]?.message ?? "", 200)}`,
-      "Show Report"
-    );
-    if (choice === "Show Report") await this.show();
+    return fresh;
   }
 
   async show(): Promise<void> {
@@ -59,12 +67,7 @@ export function renderAppReport(apps: readonly AppReport[]): string {
     "",
   ];
   if (apps.length === 0) lines.push("No MCP Apps seen yet. They appear when a server lists a tool with _meta.ui or the host reads a ui:// resource.");
-  for (const app of apps) {
-    lines.push(`## ${line(app.uri)} (server ${line(app.server)})`, "");
-    for (const t of app.tools) lines.push(`- Tool ${line(t.name)}: ${visibilityText(t.visibility)}${t.deprecatedKey ? ' (uses the deprecated _meta["ui/resourceUri"] key)' : ""}`);
-    if (app.tools.length === 0) lines.push("- No listed tool points at this resource.");
-    lines.push(...(app.bundle ? bundleLines(app.bundle) : ["- Bundle: not read by the host yet."]), "");
-  }
+  for (const app of apps) lines.push(...renderSingleApp(app));
   return lines.join("\n") + "\n";
 }
 
@@ -106,7 +109,18 @@ function line(text: string): string {
   return reveal(text).replace(/\s+/g, " ").slice(0, 300);
 }
 
-function short(text: string, max = 60): string {
+function short(text: string, max = DEFAULT_SHORT_MAX): string {
   const shown = line(text);
   return shown.length > max ? `${shown.slice(0, max - 1)}…` : shown;
+}
+
+function renderSingleApp(app: AppReport): string[] {
+  const out = [`## ${line(app.uri)} (server ${line(app.server)})`, ""];
+  for (const t of app.tools) {
+    const note = t.deprecatedKey ? ' (uses the deprecated _meta["ui/resourceUri"] key)' : "";
+    out.push(`- Tool ${line(t.name)}: ${visibilityText(t.visibility)}${note}`);
+  }
+  if (app.tools.length === 0) out.push("- No listed tool points at this resource.");
+  out.push(...(app.bundle ? bundleLines(app.bundle) : ["- Bundle: not read by the host yet."]), "");
+  return out;
 }

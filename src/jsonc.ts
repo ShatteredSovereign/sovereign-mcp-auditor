@@ -76,39 +76,50 @@ class Parser {
     throw new JsoncError(message, line, column);
   }
 
-  /** Skip whitespace and comments. */
+  private skipComment(): boolean {
+    const next = this.text[this.pos + 1];
+    if (next === "/") {
+      const end = this.text.indexOf("\n", this.pos);
+      this.pos = end === -1 ? this.text.length : end;
+      return true;
+    }
+    if (next !== "*") return false;
+    const end = this.text.indexOf("*/", this.pos + 2);
+    if (end === -1) this.fail("Unterminated comment");
+    this.pos = end + 2;
+    return true;
+  }
+
   private skipTrivia(): void {
-    const text = this.text;
-    while (this.pos < text.length) {
-      const ch = text[this.pos];
+    while (this.pos < this.text.length) {
+      const ch = this.text[this.pos];
       if (ch === " " || ch === "\t" || ch === "\n" || ch === "\r") {
         this.pos++;
-      } else if (ch === "/" && text[this.pos + 1] === "/") {
-        const end = text.indexOf("\n", this.pos);
-        this.pos = end === -1 ? text.length : end;
-      } else if (ch === "/" && text[this.pos + 1] === "*") {
-        const end = text.indexOf("*/", this.pos + 2);
-        if (end === -1) this.fail("Unterminated comment");
-        this.pos = end + 2;
+      } else if (ch === "/" && this.skipComment()) {
+        // advanced past comment
       } else {
         return;
       }
     }
   }
 
+  private parseLiteral(): JsoncNode | null {
+    for (const [word, value] of [["true", true], ["false", false], ["null", null]] as const) {
+      if (!this.text.startsWith(word, this.pos)) continue;
+      const offset = this.pos;
+      this.pos += word.length;
+      return { type: value === null ? "null" : "boolean", offset, length: word.length, value };
+    }
+    return null;
+  }
+
   private parseValue(): JsoncNode {
     const ch = this.text[this.pos];
+    if (ch === undefined) return this.fail("Unexpected end of file");
     if (ch === "{" || ch === "[") return this.parseNested(ch);
     if (ch === '"') return this.parseString();
-    if (ch !== undefined && (ch === "-" || (ch >= "0" && ch <= "9"))) return this.parseNumber();
-    for (const [word, value] of [["true", true], ["false", false], ["null", null]] as const) {
-      if (this.text.startsWith(word, this.pos)) {
-        const offset = this.pos;
-        this.pos += word.length;
-        return { type: value === null ? "null" : "boolean", offset, length: word.length, value };
-      }
-    }
-    return this.fail(ch === undefined ? "Unexpected end of file" : `Unexpected character '${ch}'`);
+    if (/[-0-9]/.test(ch)) return this.parseNumber();
+    return this.parseLiteral() ?? this.fail(`Unexpected character '${ch}'`);
   }
 
   private parseString(): JsoncNode {
@@ -224,8 +235,13 @@ export function nodeValue(node: JsoncNode): unknown {
   return node.value;
 }
 
+/** Plain JSON object map. */
+export interface JsonObject {
+  [key: string]: unknown;
+}
+
 /** Set `key` on `target` as an own, enumerable property, even for `"__proto__"`. */
-export function setOwn(target: Record<string, unknown>, key: string, value: unknown): void {
+export function setOwn(target: JsonObject, key: string, value: unknown): void {
   Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true });
 }
 
@@ -257,13 +273,12 @@ export interface JsoncEdit {
 
 /** The indentation unit the file uses: a tab, or the smallest run of leading spaces. Defaults to two spaces. */
 function detectIndentUnit(text: string): string {
-  let smallest = 0;
-  for (const line of text.split("\n")) {
-    const lead = /^[ \t]+(?=\S)/.exec(line)?.[0];
-    if (!lead) continue;
-    if (lead.startsWith("\t")) return "\t";
-    if (smallest === 0 || lead.length < smallest) smallest = lead.length;
-  }
+  const leads = text
+    .split("\n")
+    .map((line) => /^[ \t]+(?=\S)/.exec(line)?.[0])
+    .filter((lead): lead is string => Boolean(lead));
+  if (leads.some((lead) => lead.startsWith("\t"))) return "\t";
+  const smallest = leads.reduce((min, lead) => (min === 0 || lead.length < min ? lead.length : min), 0);
   return " ".repeat(smallest > 0 ? smallest : 2);
 }
 

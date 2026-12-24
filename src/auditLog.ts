@@ -2,71 +2,24 @@
  * @file auditLog.ts
  * @description Persistent, local-only, append-only JSONL audit trail for
  * proxied MCP calls.
- *
- * Contract:
- * - Records completed MCP calls (and notifications) as one JSON object per line
- *   so an incident review can rebuild what an agent actually called and when,
- *   without inferring capabilities from scopes or tokens.
- * - Strict secret safety: never writes raw request/response bodies or tool
- *   argument values to disk. Only safe metadata is persisted: ISO-8601 UTC
- *   timestamp, server, JSON-RPC method, tool name (for `tools/call`), status,
- *   latency, top-level argument key names, redacted error summary, and
- *   security warning flags.
- * - Fail-open: disk, permission, or symlink errors never throw or stall MCP
- *   proxying. Warnings are rate-limited per failure key.
- * - Bounded storage: rotates `audit.jsonl` -> `audit.1.jsonl` ... up to
- *   `maxFiles` when `maxFileSizeBytes` would be exceeded.
- * - Symlink safety: refuses to write through symlinks (checked via `lstat` and
- *   POSIX `O_NOFOLLOW`).
- *
- * No VS Code dependency, so every behavior is unit-, stress-, and red-team-tested.
  */
 
 import * as fs from "fs";
 import * as path from "path";
-import { scanArguments } from "./argumentScan";
-import { redactText } from "./feedback";
-import type { CallStatus, McpTrafficEntry } from "./trafficLog";
+import type { McpTrafficEntry } from "./trafficLog";
+import { AUDIT_SCHEMA_VERSION, buildAuditRecord, sanitizeField, type AuditLogRecord } from "./auditLogRecord";
 
-export const AUDIT_SCHEMA_VERSION = 1 as const;
+export { AUDIT_SCHEMA_VERSION, buildAuditRecord, sanitizeField, type AuditLogRecord };
+
 export const DEFAULT_AUDIT_FILENAME = "audit.jsonl";
 export const DEFAULT_MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10 MiB
 export const MIN_FILE_SIZE_BYTES = 256;
 export const MAX_FILE_SIZE_BYTES = 500 * 1024 * 1024; // 500 MiB
 export const DEFAULT_MAX_FILES = 5;
 export const MAX_ROTATED_FILES = 100;
-
-const MAX_NAME_LENGTH = 200;
-const MAX_ARG_KEYS = 32;
-const MAX_ARG_KEY_LENGTH = 80;
-const MAX_ERROR_MESSAGE_INPUT = 2000;
-const MAX_ERROR_MESSAGE_LENGTH = 200;
 const MAX_LOGGED_IDS = 10_000;
 
-/**
- * Control, line-break, bidi-override, and zero-width characters stripped from
- * persisted string fields to prevent log injection and terminal/UI spoofing.
- */
-// eslint-disable-next-line no-control-regex -- stripping control characters is the point
-const UNSAFE_CHARS_RE = /[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069\ufeff]/g;
-
-/** One persisted JSONL audit record for a completed MCP call. */
-export interface AuditLogRecord {
-  readonly schemaVersion: typeof AUDIT_SCHEMA_VERSION;
-  readonly timestamp: string;
-  readonly entryId: string;
-  readonly server: string;
-  readonly method: string;
-  readonly tool: string | null;
-  readonly initiator: "client" | "server";
-  readonly status: CallStatus;
-  readonly latencyMs: number | null;
-  readonly argKeys: readonly string[];
-  readonly errorCode?: number;
-  readonly errorMessage?: string;
-  readonly warnings: readonly string[];
-}
-
+/** Configuration for {@link PersistentAuditLog}. */
 export interface AuditLogConfig {
   /** Whether writing to disk is enabled. */
   readonly enabled: boolean;
@@ -78,102 +31,6 @@ export interface AuditLogConfig {
   readonly maxFiles?: number;
   /** Optional non-fatal warning sink (rate-limited per error key). */
   readonly onWarning?: (message: string) => void;
-}
-
-/** Sanitize untrusted single-line metadata and report whether unsafe characters were stripped. */
-export function sanitizeField(value: string, maxLen = MAX_NAME_LENGTH): { text: string; hadUnsafe: boolean } {
-  const bounded = value.length > maxLen * 2 ? value.slice(0, maxLen * 2) : value;
-  const cleaned = bounded.replace(UNSAFE_CHARS_RE, " ").replace(/\s+/g, " ").trim();
-  const hadUnsafe = cleaned !== bounded.replace(/\s+/g, " ").trim() || /[\r\n]/.test(bounded);
-  const text = cleaned.length > maxLen ? cleaned.slice(0, maxLen) : cleaned;
-  return { text, hadUnsafe };
-}
-
-/** Extract safe top-level argument key names from a `tools/call` params object (never values). */
-function extractArgKeys(params: unknown): string[] {
-  if (!params || typeof params !== "object" || Array.isArray(params)) return [];
-  const args = (params as { arguments?: unknown }).arguments;
-  if (!args || typeof args !== "object" || Array.isArray(args)) return [];
-  const keys = Object.keys(args as Record<string, unknown>);
-  const out: string[] = [];
-  for (let i = 0; i < keys.length && out.length < MAX_ARG_KEYS; i++) {
-    const key = keys[i];
-    if (key === undefined) continue;
-    const clean = sanitizeField(key, MAX_ARG_KEY_LENGTH).text;
-    if (clean.length > 0) out.push(clean);
-  }
-  return out;
-}
-
-/** Extract the invoked tool name for `tools/call`, or `null` for non-tool calls. */
-function extractToolName(method: string, params: unknown): { tool: string | null; hadUnsafe: boolean } {
-  if (method !== "tools/call") return { tool: null, hadUnsafe: false };
-  if (!params || typeof params !== "object" || Array.isArray(params)) return { tool: null, hadUnsafe: false };
-  const raw = (params as { name?: unknown }).name;
-  if (typeof raw !== "string" || raw.trim().length === 0) return { tool: null, hadUnsafe: false };
-  const { text, hadUnsafe } = sanitizeField(raw, MAX_NAME_LENGTH);
-  return { tool: text.length > 0 ? text : null, hadUnsafe };
-}
-
-/** Scrub error messages so credentials or paths embedded in server errors are not leaked to disk. */
-function scrubErrorMessage(raw: string): string {
-  const truncated = raw.length > MAX_ERROR_MESSAGE_INPUT ? raw.slice(0, MAX_ERROR_MESSAGE_INPUT) : raw;
-  const redacted = redactText(truncated);
-  // Second check with argumentScan so any token pattern it catches is never persisted.
-  const remaining = scanArguments(redacted);
-  const safeText = remaining.length > 0 ? "[REDACTED: error message contained credential-like text]" : redacted;
-  return sanitizeField(safeText, MAX_ERROR_MESSAGE_LENGTH).text;
-}
-
-function collectWarnings(entry: McpTrafficEntry, hadUnsafe: boolean, extraWarnings: readonly string[]): string[] {
-  const warningSet = new Set<string>();
-  if (hadUnsafe) warningSet.add("control-chars-sanitized");
-  if (entry.method === "tools/call" && entry.params && typeof entry.params === "object") {
-    const args = (entry.params as { arguments?: unknown }).arguments;
-    for (const finding of scanArguments(args)) {
-      warningSet.add(`credential-in-arguments:${finding.kind}`);
-    }
-  }
-  for (const w of extraWarnings) {
-    const clean = sanitizeField(w, 120).text;
-    if (clean.length > 0) warningSet.add(clean);
-  }
-  return [...warningSet];
-}
-
-function errorFields(error: McpTrafficEntry["error"]): { errorCode?: number; errorMessage?: string } {
-  if (!error) return {};
-  const errorCode = Number.isFinite(error.code) ? error.code : 0;
-  const hasMessage = typeof error.message === "string" && error.message.length > 0;
-  return hasMessage ? { errorCode, errorMessage: scrubErrorMessage(error.message) } : { errorCode };
-}
-
-/** Build a secret-safe {@link AuditLogRecord} from a traffic entry. */
-export function buildAuditRecord(entry: McpTrafficEntry, extraWarnings: readonly string[] = []): AuditLogRecord {
-  const serverInfo = sanitizeField(entry.server, MAX_NAME_LENGTH);
-  const methodInfo = sanitizeField(entry.method, MAX_NAME_LENGTH);
-  const entryIdInfo = sanitizeField(entry.id, MAX_NAME_LENGTH);
-  const toolInfo = extractToolName(entry.method, entry.params);
-  const tsMs = Number.isFinite(entry.timestamp) ? entry.timestamp : Date.now();
-  const latency =
-    entry.latencyMs !== undefined && Number.isFinite(entry.latencyMs) && entry.latencyMs >= 0
-      ? Math.round(entry.latencyMs)
-      : null;
-
-  return {
-    schemaVersion: AUDIT_SCHEMA_VERSION,
-    timestamp: new Date(tsMs).toISOString(),
-    entryId: entryIdInfo.text || "unknown",
-    server: serverInfo.text || "unknown",
-    method: methodInfo.text || "unknown",
-    tool: toolInfo.tool,
-    initiator: entry.initiator === "server" ? "server" : "client",
-    status: entry.status,
-    latencyMs: latency,
-    argKeys: entry.method === "tools/call" ? extractArgKeys(entry.params) : [],
-    ...errorFields(entry.error),
-    warnings: collectWarnings(entry, serverInfo.hadUnsafe || methodInfo.hadUnsafe || toolInfo.hadUnsafe, extraWarnings),
-  };
 }
 
 /**
@@ -226,26 +83,24 @@ function clamp(value: number | undefined, min: number, max: number, fallback: nu
   return Math.min(max, Math.max(min, Math.floor(value)));
 }
 
-/** Check that neither the target file nor any existing ancestor up to root is a symlink. */
+function assertDirNotSymlink(dir: string): void {
+  if (fs.existsSync(dir) && fs.lstatSync(dir).isSymbolicLink()) {
+    throw new Error("Refusing to write audit log inside a symlinked directory.");
+  }
+}
+
+/** Check that neither the target file nor its parent directory is a symlink. */
 function assertNoSymlinkAtTarget(targetPath: string): void {
-  const dir = path.dirname(targetPath);
-  if (fs.existsSync(dir)) {
-    const dirStat = fs.lstatSync(dir);
-    if (dirStat.isSymbolicLink()) {
-      throw new Error("Refusing to write audit log inside a symlinked directory.");
-    }
-  }
+  assertDirNotSymlink(path.dirname(targetPath));
+  let st: fs.Stats;
   try {
-    const st = fs.lstatSync(targetPath);
-    if (st.isSymbolicLink()) {
-      throw new Error("Refusing to write audit log through a symbolic link.");
-    }
-    if (!st.isFile()) {
-      throw new Error("Audit log target exists and is not a regular file.");
-    }
+    st = fs.lstatSync(targetPath);
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return;
+    throw err;
   }
+  if (st.isSymbolicLink()) throw new Error("Refusing to write audit log through a symbolic link.");
+  if (!st.isFile()) throw new Error("Audit log target exists and is not a regular file.");
 }
 
 /**

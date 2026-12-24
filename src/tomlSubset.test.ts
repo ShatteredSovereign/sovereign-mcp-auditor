@@ -99,7 +99,7 @@ describe("parseTomlSubset", () => {
     ["an array of tables over a table", "[a]\n[[a]]\n"],
     ["a table over an array of tables", "[[a]]\n[a]\n"],
     ["too many quotes ending a multi-line string", 'a = """""""""\n'],
-  ])("rejects %s", (_name, text) => bad(text));
+  ])("rejects %s", (_name, text) => { expect(() => parseTomlSubset(text)).toThrow(TomlSubsetError); });
 
   it("reports the line and column of an error", () => {
     try {
@@ -117,11 +117,11 @@ describe("parseTomlSubset", () => {
     bad("a = " + "{b = ".repeat(MAX_TOML_DEPTH + 1) + "1" + "}".repeat(MAX_TOML_DEPTH + 1));
     bad("a" + ".b".repeat(MAX_TOML_DEPTH + 1) + " = 1");
     bad("[" + "a.".repeat(MAX_TOML_DEPTH + 1) + "a]\n");
-    expect(parseTomlSubset("a = " + "[".repeat(50) + "]".repeat(50))).toBeDefined();
+    expect(parseTomlSubset("a = " + "[".repeat(50) + "]".repeat(50))).toHaveProperty("a");
   });
 
   it("refuses input longer than the size bound", () => {
-    bad('a = "' + "x".repeat(MAX_TOML_CHARS) + '"');
+    expect(() => parseTomlSubset('a = "' + "x".repeat(MAX_TOML_CHARS) + '"')).toThrow(TomlSubsetError);
   });
 
   it("parses a large flat file in linear time", () => {

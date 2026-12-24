@@ -14,6 +14,7 @@ import { notScanned, type StaticAnalysisResult } from "./staticAnalyzer";
 import type { SourceScanner } from "./sourceScanner";
 import { staysInside } from "./pathContainment";
 
+/** Execution context passed to {@link auditServer}. */
 export interface AuditContext {
   /** First workspace folder, for relative paths and `${workspaceFolder}`. */
   readonly workspaceRoot?: string;
@@ -28,21 +29,23 @@ export interface AuditContext {
 }
 
 /** Scan the source of `server`, which came from a file of `scope`. Remote and unscannable servers get a not-scanned result that says why. */
+function nonStdioResult(server: McpServerConfig): StaticAnalysisResult {
+  const where = server.url ? redactUrl(server.url) : "no command";
+  const reason = server.transport === "unknown" ? "the transport is not one the auditor reads" : `a remote (${server.transport}) server has no local source`;
+  return notScanned(server.name, where, reason);
+}
+
+function escapesWorkspace(sourcePath: string, scope: ConfigScope, context: AuditContext): boolean {
+  return Boolean(context.confineWorkspaceSources && scope === "workspace" && context.workspaceRoot && !staysInside(sourcePath, context.workspaceRoot));
+}
+
+/** Resolve and statically scan one configured MCP server. */
 export async function auditServer(server: McpServerConfig, scope: ConfigScope, context: AuditContext, scanner: SourceScanner): Promise<StaticAnalysisResult> {
-  if (server.transport !== "stdio" || !server.command) {
-    const where = server.url ? redactUrl(server.url) : "no command";
-    return notScanned(server.name, where, server.transport === "unknown" ? "the transport is not one the auditor reads" : `a remote (${server.transport}) server has no local source`);
-  }
-  const raw = (server.raw ?? {}) as Record<string, unknown>;
-  const cwd = typeof raw["cwd"] === "string" ? raw["cwd"] : undefined;
-  const pick = pickSourcePath(server.command, server.args ?? [], {
-    ...(cwd !== undefined ? { cwd } : {}),
-    ...(context.workspaceRoot !== undefined ? { workspaceRoot: context.workspaceRoot } : {}),
-    platform: context.platform,
-  });
+  if (server.transport !== "stdio" || !server.command) return nonStdioResult(server);
+  const pick = pickServerSource(server, context);
   const commandLine = [server.command, ...(server.args ?? [])].join(" ");
   if (pick.kind !== "path") return notScanned(server.name, commandLine, pick.reason);
-  if (context.confineWorkspaceSources && scope === "workspace" && context.workspaceRoot && !staysInside(pick.path, context.workspaceRoot)) {
+  if (escapesWorkspace(pick.path, scope, context)) {
     return notScanned(server.name, pick.path, "a workspace config points outside the workspace, which the CLI does not follow");
   }
   return scanner.scan(server.name, pick.path);
@@ -56,4 +59,14 @@ export function redactUrl(value: string): string {
   } catch {
     return "(not a valid URL)";
   }
+}
+
+function pickServerSource(server: McpServerConfig, context: AuditContext) {
+  const raw = (server.raw ?? {}) as Record<string, unknown>;
+  const cwd = typeof raw["cwd"] === "string" ? raw["cwd"] : undefined;
+  return pickSourcePath(server.command ?? "", server.args ?? [], {
+    ...(cwd !== undefined ? { cwd } : {}),
+    ...(context.workspaceRoot !== undefined ? { workspaceRoot: context.workspaceRoot } : {}),
+    platform: context.platform,
+  });
 }

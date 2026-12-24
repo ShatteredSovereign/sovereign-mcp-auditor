@@ -172,7 +172,11 @@ export function parseProxyMessage(line: string): ProxyMessage | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
   const fields = value as Fields;
 
-  switch (fields.type) {
+  return typeof fields.type === "string" ? dispatchProxyMessage(fields.type, fields) : null;
+}
+
+function dispatchProxyMessage(type: string, fields: Fields): ProxyMessage | null {
+  switch (type) {
     case "request":
       return parseRequest(fields);
     case "notification":

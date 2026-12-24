@@ -15,6 +15,9 @@ import { DefinitionPins, listingFingerprint, type PinCheck, type ToolChange } fr
 import type { ReadOnlyDocs } from "./readOnlyDocs";
 import type { ToolListing } from "./toolCatalog";
 
+const DEFAULT_SHORT_MAX = 60;
+
+/** Reviews tool-definition pin changes and prompts the user in VS Code. */
 export class PinReview {
   /** Fingerprints of changed listings already announced in this window, per server. */
   private readonly announced = new Map<string, string>();
@@ -89,5 +92,5 @@ function describe(change: Extract<PinCheck, { status: "changed" }>): string {
 function forDisplay(name: string): string {
   // eslint-disable-next-line no-control-regex -- matching control characters is the point
   const cleaned = name.replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]|[\u{e0000}-\u{e007f}]/gu, "\ufffd");
-  return cleaned.length > 60 ? `${cleaned.slice(0, 59)}…` : cleaned;
+  return cleaned.length > DEFAULT_SHORT_MAX ? `${cleaned.slice(0, DEFAULT_SHORT_MAX - 1)}…` : cleaned;
 }

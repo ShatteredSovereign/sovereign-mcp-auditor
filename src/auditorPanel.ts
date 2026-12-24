@@ -25,6 +25,7 @@ export interface PanelSnapshot {
   readonly staticAnalysis: readonly StaticAnalysisResult[];
 }
 
+/** VS Code sidebar webview provider displaying live MCP traffic and static analysis. */
 export class AuditorPanel implements vscode.WebviewViewProvider {
   public static readonly viewType = "sovereign-mcp-auditor.panel";
 

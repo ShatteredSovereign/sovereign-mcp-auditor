@@ -29,6 +29,7 @@ const MAX_BUNDLES = 200;
 /** Base64 bundles larger than this (decoded) are not scanned. */
 const MAX_BLOB_BYTES = 5_000_000;
 
+/** Content Security Policy domains declared by an MCP App resource. */
 export interface DeclaredCsp {
   readonly connectDomains: readonly string[];
   readonly resourceDomains: readonly string[];
@@ -36,6 +37,7 @@ export interface DeclaredCsp {
   readonly baseUriDomains: readonly string[];
 }
 
+/** Security policy metadata declared in `_meta.ui` for an MCP App resource. */
 export interface Declared {
   /** Undefined when the server declared no CSP (hosts then allow no external origins). */
   readonly csp?: DeclaredCsp;
@@ -43,6 +45,7 @@ export interface Declared {
   readonly domain?: string;
 }
 
+/** An MCP tool that points to a `ui://` app resource. */
 export interface AppTool {
   readonly name: string;
   readonly resourceUri: string;
@@ -54,12 +57,14 @@ export interface AppTool {
 
 export type UiRule = "undeclared-origin" | "wide-csp" | "hidden-text" | "bundle-changed" | "not-scanned" | BehaviorRule;
 
+/** One policy or integrity finding for a scanned MCP App HTML bundle. */
 export interface UiFinding {
   readonly rule: UiRule;
   readonly severity: "warning" | "info";
   readonly message: string;
 }
 
+/** A scanned MCP App HTML bundle together with its declared policy and findings. */
 export interface AppBundle {
   readonly scan?: HtmlScan;
   readonly declared: Declared;
@@ -69,6 +74,7 @@ export interface AppBundle {
   readonly mimeType?: string;
 }
 
+/** Combined report for an MCP App resource across tool listings and read bundles. */
 export interface AppReport {
   readonly server: string;
   readonly uri: string;
@@ -85,6 +91,7 @@ interface StoredBundle {
   previousHashes: string[];
 }
 
+/** Tracks `ui://` MCP App resources across `resources/list`, `resources/read`, and tool listings. */
 export class UiResources {
   private readonly bundles = new Map<string, StoredBundle>();
   private readonly listedMeta = new Map<string, unknown>();
@@ -96,15 +103,27 @@ export class UiResources {
     this.seen.add(entry);
     const result = entry.result as { contents?: unknown; resources?: unknown } | undefined;
     if (entry.method === "resources/list") {
-      for (const r of Array.isArray(result?.resources) ? result.resources : []) {
-        if (isRecord(r) && typeof r.uri === "string" && isAppResource(r.uri, r.mimeType) && r._meta !== undefined) this.listedMeta.set(keyOf(entry.server, r.uri), r._meta);
-      }
+      this.observeListed(entry.server, result?.resources);
       return false;
     }
+    return this.observeReadContents(entry.server, result?.contents);
+  }
+
+  private observeListed(server: string, resources: unknown): void {
+    if (!Array.isArray(resources)) return;
+    for (const r of resources) {
+      if (isRecord(r) && typeof r.uri === "string" && isAppResource(r.uri, r.mimeType) && r._meta !== undefined) {
+        this.listedMeta.set(keyOf(server, r.uri), r._meta);
+      }
+    }
+  }
+
+  private observeReadContents(server: string, contents: unknown): boolean {
+    if (!Array.isArray(contents)) return false;
     let learned = false;
-    for (const c of Array.isArray(result?.contents) ? result.contents : []) {
+    for (const c of contents) {
       if (!isRecord(c) || typeof c.uri !== "string" || !isAppResource(c.uri, c.mimeType)) continue;
-      this.store(keyOf(entry.server, c.uri), c);
+      this.store(keyOf(server, c.uri), c);
       learned = true;
     }
     return learned;
@@ -112,46 +131,35 @@ export class UiResources {
 
   /** Every app known so far: from tool definitions in `listings` and from bundles read. */
   apps(listings: readonly ToolListing[]): AppReport[] {
-    const reports = new Map<string, { server: string; uri: string; tools: AppTool[] }>();
-    const reportFor = (server: string, uri: string) => {
-      const key = keyOf(server, uri);
-      let r = reports.get(key);
-      if (!r) reports.set(key, (r = { server, uri, tools: [] }));
-      return r;
+    const reports = collectAppSkeletons(listings, this.bundles.keys());
+    return [...reports.values()].map((r) => this.attachBundle(r));
+  }
+
+  private attachBundle(r: { server: string; uri: string; tools: AppTool[] }): AppReport {
+    const key = keyOf(r.server, r.uri);
+    const stored = this.bundles.get(key);
+    if (!stored) return r;
+    const declared = declaredOf(stored.meta ?? this.listedMeta.get(key));
+    const findings = buildBundleFindings(stored, declared);
+    return {
+      ...r,
+      bundle: {
+        ...(stored.scan !== undefined ? { scan: stored.scan } : {}),
+        declared,
+        findings,
+        previousHashes: stored.previousHashes,
+        ...(stored.mimeType !== undefined ? { mimeType: stored.mimeType } : {}),
+      },
     };
-    for (const listing of listings) {
-      for (const tool of listing.tools) {
-        const app = appToolOf(tool);
-        if (app) reportFor(listing.server, app.resourceUri).tools.push(app);
-      }
-    }
-    for (const key of this.bundles.keys()) {
-      const [server, uri] = key.split("\u0000");
-      if (server !== undefined && uri !== undefined) reportFor(server, uri);
-    }
-    return [...reports.values()].map((r) => {
-      const stored = this.bundles.get(keyOf(r.server, r.uri));
-      if (!stored) return r;
-      const declared = declaredOf(stored.meta ?? this.listedMeta.get(keyOf(r.server, r.uri)));
-      const findings = stored.scan ? checkBundle(stored.scan, declared) : [{ rule: "not-scanned" as const, severity: "info" as const, message: stored.notScanned ?? "Not scanned." }];
-      if (stored.previousHashes.length > 0) {
-        findings.push({ rule: "bundle-changed", severity: "warning", message: `The bundle changed ${stored.previousHashes.length} time(s) since this window first read it.` });
-      }
-      return { ...r, bundle: { ...(stored.scan !== undefined ? { scan: stored.scan } : {}), declared, findings, previousHashes: stored.previousHashes, ...(stored.mimeType !== undefined ? { mimeType: stored.mimeType } : {}) } };
-    });
   }
 
   private store(key: string, content: Record<string, unknown>): void {
     const previous = this.bundles.get(key);
-    const next: StoredBundle = { ...(typeof content.mimeType === "string" ? { mimeType: content.mimeType } : {}), meta: content._meta, previousHashes: previous?.previousHashes ?? [] };
-    const html = textOf(content);
-    if (typeof html === "string") next.scan = scanHtml(html);
-    else next.notScanned = html.reason;
-    const oldHash = previous?.scan?.sha256;
-    if (oldHash && next.scan && oldHash !== next.scan.sha256) next.previousHashes = [...next.previousHashes, oldHash].slice(-20);
-    this.bundles.delete(key); // re-insert so the map stays in least-recently-read order
+    const next = buildStoredBundle(content, previous);
+    this.bundles.delete(key);
     this.bundles.set(key, next);
-    if (this.bundles.size > MAX_BUNDLES) this.bundles.delete(this.bundles.keys().next().value!);
+    const oldest = this.bundles.keys().next().value;
+    if (this.bundles.size > MAX_BUNDLES && oldest !== undefined) this.bundles.delete(oldest);
   }
 }
 
@@ -234,20 +242,30 @@ function allowedBy(origin: string, use: UrlUse, where: string, csp: DeclaredCsp 
 }
 
 /** CSP host-source matching, simplified: scheme (https covers wss), host with `*.` wildcard, port. */
+const SCHEME_COVERS: Readonly<Record<string, readonly string[]>> = {
+  http: ["http", "https", "ws", "wss"],
+  https: ["https", "wss"],
+  ws: ["ws", "wss"],
+  wss: ["wss"],
+};
+
+function schemeMatches(declaredScheme: string | undefined, originScheme: string): boolean {
+  return !declaredScheme || (SCHEME_COVERS[declaredScheme] ?? [declaredScheme]).includes(originScheme);
+}
+
+/** Check whether a declared CSP host-source `entry` permits `origin`. */
+function hostAndPortMatch(wildcard: string | undefined, host: string | undefined, port: string | undefined, origin: { host: string; port: string | undefined }): boolean {
+  const hostOk = wildcard ? origin.host.endsWith(`.${host}`) : origin.host === host;
+  return hostOk && (port === "*" || (port ?? undefined) === origin.port);
+}
+
+/** Return true when a declared CSP host-source `entry` matches `origin`. */
 export function sourceMatches(entry: string, origin: string): boolean {
   const e = /^(?:([a-z][a-z0-9+.-]*):\/\/)?(\*\.)?([^:/]*)(?::(\d+|\*))?/i.exec(entry.trim().toLowerCase());
   const o = /^([a-z]+):\/\/([^:/]+)(?::(\d+))?$/.exec(origin);
-  if (!e || !o) return false;
-  const [, scheme, wildcard, host, port] = e;
-  const [, oScheme, oHost, oPort] = o;
-  if (host === "*") return true;
-  // CSP lets a scheme cover its secure upgrade, and https cover wss.
-  const covers: Record<string, readonly string[]> = { http: ["http", "https", "ws", "wss"], https: ["https", "wss"], ws: ["ws", "wss"], wss: ["wss"] };
-  if (!oScheme || !oHost) return false;
-  if (scheme && !(covers[scheme] ?? [scheme]).includes(oScheme)) return false;
-  const hostOk = wildcard ? oHost.endsWith(`.${host}`) : oHost === host;
-  if (!hostOk) return false;
-  return port === "*" || (port ?? undefined) === (oPort ?? undefined);
+  if (!e || !o?.[1] || !o[2]) return false;
+  if (e[3] === "*") return true;
+  return schemeMatches(e[1], o[1]) && hostAndPortMatch(e[2], e[3], e[4], { host: o[2], port: o[3] });
 }
 
 function appToolOf(tool: { name: string; [k: string]: unknown }): AppTool | undefined {
@@ -260,13 +278,24 @@ function appToolOf(tool: { name: string; [k: string]: unknown }): AppTool | unde
   return { name: tool.name, resourceUri: uri, visibility, deprecatedKey: typeof ui?.resourceUri !== "string" };
 }
 
+function stringList(v: unknown): string[] {
+  return Array.isArray(v) ? v.filter((s): s is string => typeof s === "string").slice(0, 500) : [];
+}
+
+function parseDeclaredCsp(raw: unknown): DeclaredCsp | undefined {
+  if (!isRecord(raw)) return undefined;
+  return {
+    connectDomains: stringList(raw.connectDomains),
+    resourceDomains: stringList(raw.resourceDomains),
+    frameDomains: stringList(raw.frameDomains),
+    baseUriDomains: stringList(raw.baseUriDomains),
+  };
+}
+
 function declaredOf(meta: unknown): Declared {
   const ui = isRecord(meta) && isRecord(meta.ui) ? meta.ui : undefined;
-  const strings = (v: unknown) => (Array.isArray(v) ? v.filter((s): s is string => typeof s === "string").slice(0, 500) : []);
-  const csp = isRecord(ui?.csp)
-    ? { connectDomains: strings(ui.csp.connectDomains), resourceDomains: strings(ui.csp.resourceDomains), frameDomains: strings(ui.csp.frameDomains), baseUriDomains: strings(ui.csp.baseUriDomains) }
-    : undefined;
-  const permissions = isRecord(ui?.permissions) ? Object.keys(ui.permissions).slice(0, 50) : Array.isArray(ui?.permissions) ? strings(ui.permissions) : [];
+  const csp = parseDeclaredCsp(ui?.csp);
+  const permissions = isRecord(ui?.permissions) ? Object.keys(ui.permissions).slice(0, 50) : stringList(ui?.permissions);
   return { ...(csp && { csp }), permissions, ...(typeof ui?.domain === "string" && { domain: ui.domain }) };
 }
 
@@ -289,4 +318,45 @@ function keyOf(server: string, uri: string): string {
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+function getOrCreateApp(reports: Map<string, { server: string; uri: string; tools: AppTool[] }>, server: string, uri: string) {
+  const key = keyOf(server, uri);
+  const existing = reports.get(key);
+  if (existing) return existing;
+  const created = { server, uri, tools: [] };
+  reports.set(key, created);
+  return created;
+}
+
+function collectAppSkeletons(listings: readonly ToolListing[], bundleKeys: Iterable<string>): Map<string, { server: string; uri: string; tools: AppTool[] }> {
+  const reports = new Map<string, { server: string; uri: string; tools: AppTool[] }>();
+  for (const listing of listings) {
+    for (const app of listing.tools.map(appToolOf).filter((a): a is AppTool => a !== undefined)) {
+      getOrCreateApp(reports, listing.server, app.resourceUri).tools.push(app);
+    }
+  }
+  for (const key of bundleKeys) {
+    const [server, uri] = key.split("\u0000");
+    if (server !== undefined && uri !== undefined) getOrCreateApp(reports, server, uri);
+  }
+  return reports;
+}
+
+function buildBundleFindings(stored: StoredBundle, declared: Declared): UiFinding[] {
+  const findings = stored.scan ? checkBundle(stored.scan, declared) : [{ rule: "not-scanned" as const, severity: "info" as const, message: stored.notScanned ?? "Not scanned." }];
+  if (stored.previousHashes.length > 0) {
+    findings.push({ rule: "bundle-changed", severity: "warning", message: `The bundle changed ${stored.previousHashes.length} time(s) since this window first read it.` });
+  }
+  return findings;
+}
+
+function buildStoredBundle(content: Record<string, unknown>, previous: StoredBundle | undefined): StoredBundle {
+  const next: StoredBundle = { ...(typeof content.mimeType === "string" ? { mimeType: content.mimeType } : {}), meta: content._meta, previousHashes: previous?.previousHashes ?? [] };
+  const html = textOf(content);
+  if (typeof html === "string") next.scan = scanHtml(html);
+  else next.notScanned = html.reason;
+  const oldHash = previous?.scan?.sha256;
+  if (oldHash && next.scan && oldHash !== next.scan.sha256) next.previousHashes = [...next.previousHashes, oldHash].slice(-20);
+  return next;
 }

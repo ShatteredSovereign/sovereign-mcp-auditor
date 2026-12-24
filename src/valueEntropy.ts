@@ -65,41 +65,28 @@ export function shannonEntropy(value: string): number {
   return entropy;
 }
 
-/** Count how many distinct character classes (lower, upper, digit, symbol) appear in `value`. */
+const NON_SECRET_SHAPES = [ENV_VAR_NAME, SNAKE_IDENTIFIER, HTTP_HEADER_NAME, KEBAB_SLUG] as const;
+const MIN_SECRET_LENGTH = 16;
+
 function characterClassCount(value: string): number {
-  let lower = 0;
-  let upper = 0;
-  let digit = 0;
-  let symbol = 0;
-  for (let i = 0; i < value.length; i++) {
-    const code = value.charCodeAt(i);
-    if (code >= 97 && code <= 122) lower = 1;
-    else if (code >= 65 && code <= 90) upper = 1;
-    else if (code >= 48 && code <= 57) digit = 1;
-    else if (code === 43 || code === 47 || code === 61) symbol = 1; // + / =
-  }
-  return lower + upper + digit + symbol;
+  let count = 0;
+  if (/[a-z]/.test(value)) count++;
+  if (/[A-Z]/.test(value)) count++;
+  if (/[0-9]/.test(value)) count++;
+  if (/[+/=]/.test(value)) count++;
+  return count;
+}
+
+function hasPlaceholderTerm(value: string): boolean {
+  const lower = value.toLowerCase();
+  return PLACEHOLDER_TERMS.some((term) => lower.includes(term));
 }
 
 /** True when `value` has the shape of a real secret rather than an env var, header, error code or slug. */
 export function looksLikeHardcodedSecret(value: string): boolean {
-  if (value.length < 16) return false;
-  if (PATH_OR_URL.test(value)) return false;
-
-  const lower = value.toLowerCase();
-  for (const term of PLACEHOLDER_TERMS) {
-    if (lower.includes(term)) return false;
-  }
-
-  // UUIDs match KEBAB_SLUG when all-lowercase; allow them before rejecting kebab slugs.
+  if (value.length < MIN_SECRET_LENGTH || PATH_OR_URL.test(value) || hasPlaceholderTerm(value)) return false;
   if (UUID_SHAPE.test(value)) return true;
-
-  if (ENV_VAR_NAME.test(value)) return false;
-  if (SNAKE_IDENTIFIER.test(value)) return false;
-  if (HTTP_HEADER_NAME.test(value)) return false;
-  if (KEBAB_SLUG.test(value)) return false;
-
-  if (characterClassCount(value) < 2) return false;
-  if (new Set(value).size < MIN_DISTINCT_CHARS) return false;
+  if (NON_SECRET_SHAPES.some((re) => re.test(value))) return false;
+  if (characterClassCount(value) < 2 || new Set(value).size < MIN_DISTINCT_CHARS) return false;
   return shannonEntropy(value) >= MIN_ENTROPY;
 }

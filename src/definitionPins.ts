@@ -69,6 +69,7 @@ interface StoredPin {
 
 const KEY_PREFIX = "toolPins.v1:";
 
+/** Persists pinned MCP tool definitions per server and detects schema drift. */
 export class DefinitionPins {
   constructor(private readonly storage: PinStorage) {}
 
@@ -135,18 +136,16 @@ function toPin(endpoint: string, tools: readonly ToolDefinition[]): StoredPin {
   return { version: 1, endpoint: endpointHash, tools: byName };
 }
 
+function diffOneTool(tool: string, was: string | undefined, now: string | undefined): ToolChange | null {
+  if (was === now) return null;
+  if (was === undefined) return { tool, kind: "added", fields: [], ...(now !== undefined ? { after: now } : {}) };
+  if (now === undefined) return { tool, kind: "removed", fields: [], before: was };
+  return { tool, kind: "modified", fields: changedFields(was, now), before: was, after: now };
+}
+
 function compareTools(before: Record<string, string>, after: Record<string, string>): ToolChange[] {
   const names = [...new Set([...Object.keys(before), ...Object.keys(after)])].sort();
-  const changes: ToolChange[] = [];
-  for (const tool of names) {
-    const was = before[tool];
-    const now = after[tool];
-    if (was === now) continue;
-    if (was === undefined) changes.push({ tool, kind: "added", fields: [], ...(now !== undefined ? { after: now } : {}) });
-    else if (now === undefined) changes.push({ tool, kind: "removed", fields: [], before: was });
-    else changes.push({ tool, kind: "modified", fields: changedFields(was, now), before: was, after: now });
-  }
-  return changes;
+  return names.map((tool) => diffOneTool(tool, before[tool], after[tool])).filter((c): c is ToolChange => c !== null);
 }
 
 function changedFields(before: string, after: string): string[] {

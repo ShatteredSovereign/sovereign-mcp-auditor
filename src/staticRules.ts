@@ -10,14 +10,15 @@
  * and anchor on a literal where possible. Every pattern must keep linear time.
  */
 
-import type { StaticFinding } from "./staticAnalyzer";
+/** Severity level of a static security finding. */
+export type StaticSeverity = "critical" | "high" | "medium" | "info";
 import type { SourceLanguage } from "./sourceStripper";
 import { looksLikeHardcodedSecret } from "./valueEntropy";
 
 /** One rule: a pattern over comment-free source and what a match means. */
 export interface DangerPattern {
   pattern: RegExp;
-  severity: StaticFinding["severity"];
+  severity: StaticSeverity;
   category: string;
   description: string;
   /** Languages the pattern applies to; all when absent. */
@@ -270,7 +271,7 @@ export const DANGER_PATTERNS: readonly DangerPattern[] = [
 /** A finding added when a file has findings in both of `all` within {@link COMBINATION_LINE_SPAN} lines of each other. */
 export interface CombinationRule {
   readonly all: readonly [string, string];
-  readonly severity: StaticFinding["severity"];
+  readonly severity: StaticSeverity;
   readonly category: string;
   readonly description: string;
 }
