@@ -1,6 +1,7 @@
 {
   "security": {
     "allowChildProcess": [
+      "src/cliSelfUpdate.ts",
       "src/egressMonitor.ts",
       "src/feedbackSystem.ts",
       "src/integrationHarness.ts",
@@ -23,14 +24,15 @@
       "src/cli.ts",
       "src/cliArgs.ts",
       "src/cliStarLinks.ts",
+      "src/cliUpdateCommand.ts",
       "src/feedbackCli.ts",
       "src/feedbackSystem.ts",
+      "src/integrationHarness.ts",
       "src/mcpProxy.js",
       "src/proxyArgs.js",
       "src/proxyExit.js",
       "src/proxySpawn.js",
-      "src/scanReport.ts",
-      "src/integrationHarness.ts"
+      "src/scanReport.ts"
     ],
     "allowDeadExports": [
       "src/mcpProxy.js",
