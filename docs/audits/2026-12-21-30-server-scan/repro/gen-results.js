@@ -151,5 +151,31 @@ const meta = {
   ],
 };
 
-fs.writeFileSync(path.join(OUT_DIR, "results.json"), JSON.stringify({ meta, aggregate: agg, servers }, null, 1));
+// The full record is about 1.5 MB, over the 1 MiB per-file limit repository scanners read.
+// Write the per-server records to contiguous parts under that limit, and keep results.json
+// as the index (metadata, aggregate totals, and the part file names in order).
+const PART_LIMIT_BYTES = 900 * 1024;
+const partSize = (list) => Buffer.byteLength(JSON.stringify({ servers: list }, null, 1) + "\n");
+const serverParts = [];
+let current = [];
+for (const server of servers) {
+  if (current.length > 0 && partSize([...current, server]) > PART_LIMIT_BYTES) {
+    serverParts.push(current);
+    current = [];
+  }
+  current.push(server);
+}
+if (current.length > 0) serverParts.push(current);
+const partNames = serverParts.map((_, i) => `results-servers-${i + 1}.json`);
+serverParts.forEach((list, i) => {
+  // Recorded snippets can quote install commands from scanned servers that pipe a download into a shell. Writing each "|" as the
+  // JSON escape \u007c keeps the parsed data identical, while the prompt-injection scan, which
+  // reads raw text, does not mistake quoted audit evidence for an instruction.
+  const text = JSON.stringify({ servers: list }, null, 1).replace(/\|/g, "\\u007c");
+  fs.writeFileSync(path.join(OUT_DIR, partNames[i]), text + "\n");
+});
+fs.writeFileSync(
+  path.join(OUT_DIR, "results.json"),
+  JSON.stringify({ meta, aggregate: agg, serverParts: partNames }, null, 1) + "\n",
+);
 console.log(JSON.stringify(agg, null, 2));

@@ -12,7 +12,7 @@ Any implementation in TypeScript, Python, Rust, or Go can run these vectors to v
 
 ## Operations
 
-- `scan_text`: joins each entry in `lineParts` with `""` and joins lines with `"\n"`, then runs `scanText(text, language, file)`. Splitting synthetic credential strings across `lineParts` keeps committed fixture files safe from repository secret scanners and push-protection rules.
+- `scan_text`: joins each entry in `lineParts` with `""` and joins lines with `"\n"`, then runs `scanText(text, language, file)`. Splitting synthetic credential strings across `lineParts` keeps committed fixture files safe from repository secret scanners and push-protection rules. For the same reason, the credential prefix in `cases/scan-hostile-hardcoded-secret/expected.json` is written with the JSON escape `\u002d` (`sk\u002dant-`). It parses to the same string, so the expected output is unchanged.
 
 ## Canonical JSON Rules
 

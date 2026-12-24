@@ -43,6 +43,11 @@ for d in ["chrome-devtools-mcp", "mcp-server-kubernetes", "mcp-server-docker"]:
 
 with open(os.path.join(OUT_DIR, "results.json")) as fh:
     res = json.load(fh)
+# Per-server records live in the parts named by serverParts (see gen-results.js).
+res["servers"] = []
+for part in res["serverParts"]:
+    with open(os.path.join(OUT_DIR, part)) as fh:
+        res["servers"].extend(json.load(fh)["servers"])
 A = res["aggregate"]
 S = res["servers"]
 crit_high = sum(1 for s in S if s["productionOnly"]["critical"] + s["productionOnly"]["high"] > 0)

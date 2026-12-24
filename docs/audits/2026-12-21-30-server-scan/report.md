@@ -128,4 +128,4 @@ Each citation was checked against the cloned source at the commit in the table.
 ## Reproduce
 
 - The scripts are in `repro/`: `units.json` (server list with repo and source path), `run-audit.js` (generates the config, runs the CLI per repo), `classify.js` (adds the test/production split), `gen-results.js` (builds `results.json`), and `gen-report.js` (builds `report.md`). Configure paths via `WORKDIR`, `REPOS_DIR`, `SCANNER_DIR`, `SCANNER_CLI`, and `OUT_DIR` env vars (or use the relative defaults).
-- `results.json` has every finding (severity, category, file, line, snippet, scope) for every server.
+- `results.json` holds the metadata and aggregate totals, and names the `results-servers-*.json` parts in `serverParts`. Together the parts have every finding (severity, category, file, line, snippet, scope) for every server. The records are split across parts so each committed file stays under 1 MiB and repository scanners read all of it.
