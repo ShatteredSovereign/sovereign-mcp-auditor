@@ -13,7 +13,7 @@
 import * as fs from "fs";
 import * as path from "path";
 import { runAuditLogCli } from "./auditLogCli";
-import { runCheckUpdate, type CheckUpdateOptions } from "./checkUpdate";
+import { emitBuildAgeHint, handleUpdateCommand, type UpdateCommandOptions } from "./cliUpdateCommand";
 import { parseCliArgs, USAGE, type CliCommand } from "./cliArgs";
 import { processTerminalFacts, showStarLinks, STAR_LINKS_HELP, type TerminalFacts } from "./cliStarLinks";
 import type { Host } from "./configDiscovery";
@@ -36,7 +36,7 @@ export interface CliIo {
   /** Runs the feedback command with the arguments after the word feedback; defaults to the real terminal, browser and gh (feedbackSystem.ts). */
   readonly feedback?: (args: readonly string[]) => Promise<number>;
   /** HTTP client and time limit for check-update; defaults to the built-in fetch. */
-  readonly update?: CheckUpdateOptions;
+  readonly update?: UpdateCommandOptions;
   /** Terminal and CI facts that decide whether interactive --help adds the Star/Feedback links; defaults to this process (cliStarLinks.ts). */
   readonly terminal?: (argv: readonly string[]) => TerminalFacts;
 }
@@ -80,8 +80,8 @@ async function dispatchSubcommand(argv: readonly string[], io: CliIo): Promise<n
     const run = io.feedback ?? ((args) => feedbackMain(args, { pkg: packageInfo(), command: "sovereign-mcp-auditor" }, realProcess()));
     return run(argv.slice(1));
   }
-  if (argv[0] === "check-update") {
-    return runCheckUpdate(argv.slice(1), packageInfo(), { out: (text) => io.stdout(text.replace(/\n$/, "")), err: (text) => io.stderr(text.replace(/\n$/, "")) }, { ...io.update, command: "sovereign-mcp-auditor" });
+  if (argv[0] === "check-update" || argv[0] === "update") {
+    return handleUpdateCommand(argv[0], argv.slice(1), { pkg: packageInfo(), io: { out: (text) => io.stdout(text.replace(/\n$/, "")), err: (text) => io.stderr(text.replace(/\n$/, "")) }, options: { ...(process.argv[1] !== undefined ? { scriptPath: process.argv[1] } : {}), env: process.env, ...io.update, command: "sovereign-mcp-auditor" } });
   }
   if (argv[0] === "audit-log") return runAuditLogCli(argv.slice(1), io);
   return null;
@@ -126,11 +126,6 @@ export async function main(argv: readonly string[], io: CliIo): Promise<number> 
 }
 
 if (require.main === module) {
-  void main(process.argv.slice(2), {
-    stdout: (text) => process.stdout.write(`${text}\n`),
-    stderr: (text) => process.stderr.write(`${text}\n`),
-    cwd: process.cwd(),
-  }).then((code) => {
-    process.exitCode = code;
-  });
+  void main(process.argv.slice(2), { stdout: (text) => process.stdout.write(`${text}\n`), stderr: (text) => process.stderr.write(`${text}\n`), cwd: process.cwd() })
+    .then((code) => { emitBuildAgeHint(process.argv.slice(2), packageInfo()); process.exitCode = code; });
 }
