@@ -4,10 +4,15 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src {{cspSource}}; script-src 'nonce-{{nonce}}';">
-  <title>MCP Auditor</title>
+  <title>Sovereign MCP Auditor</title>
   <link rel="stylesheet" href="{{styleUri}}">
 </head>
 <body data-slow-call-ms="{{slowCallThresholdMs}}">
+
+<header class="brand-bar">
+  <svg class="sov-emblem" width="22" height="22" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><rect x="2" y="2" width="28" height="28" rx="6" fill="#13131A" stroke="#3B2667" stroke-width="1.5"/><path d="M7.5 21.5L9.5 11.5L13.5 15.5L16 9.5L18.5 15.5L22.5 11.5L24.5 21.5H7.5Z" fill="#C9A24B"/><rect x="7.5" y="22.8" width="17" height="1.8" rx="0.9" fill="#D4AF37"/></svg>
+  <span class="brand-text"><span class="brand-name">Sovereign MCP Auditor</span><span class="brand-sub">Traffic Inspector</span></span>
+</header>
 
 <div class="toolbar">
   <select id="filter-server" title="Filter by server">
