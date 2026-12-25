@@ -40,6 +40,8 @@ export interface EgressEvent {
   reason?: string;
   /** True when the connection came from a child process of the server rather than the server process itself. */
   viaChild?: boolean;
+  /** True on the event recorded when the connection table could not be read, so no connections were observed. */
+  monitorUnavailable?: boolean;
 }
 
 /** Snapshot of active egress monitoring state and recorded events. */
@@ -139,25 +141,34 @@ export function parseSs(output: string): Connection[] {
   return output.split(/\r?\n/).flatMap(parseSsLine);
 }
 
+type ExecFailure = Error & { code?: string | number | null; killed?: boolean };
+
+/** lsof exits 1 when it finds nothing; its output is still the answer. Any other failure means nothing was observed. */
+function isEmptyLsofResult(file: string, err: ExecFailure): boolean {
+  return file === "lsof" && err.code === 1 && err.killed !== true;
+}
+
 function run(file: string, args: readonly string[]): Promise<string> {
-  return new Promise((resolve) => {
-    // lsof exits 1 when it finds nothing; its output is still the answer.
-    execFile(file, args, { timeout: 5000, windowsHide: true, maxBuffer: EGRESS_MAX_BUFFER_BYTES }, (_err, stdout) => resolve(stdout ?? ""));
+  return new Promise((resolve, reject) => {
+    execFile(file, args, { timeout: 5000, windowsHide: true, maxBuffer: EGRESS_MAX_BUFFER_BYTES }, (err, stdout) => {
+      if (err && !isEmptyLsofResult(file, err)) {
+        reject(err);
+        return;
+      }
+      resolve(stdout ?? "");
+    });
   });
 }
 
 /**
  * List established TCP connections with their owning process, without
- * blocking the extension host. Returns [] if the tool is missing.
+ * blocking the extension host. Rejects if the listing tool is missing or
+ * fails, so a failed poll is never mistaken for "no connections".
  */
 export async function listConnections(platform: NodeJS.Platform = os.platform()): Promise<Connection[]> {
-  try {
-    if (platform === "win32") return parseNetstat(await run("netstat", ["-ano", "-p", "TCP"]));
-    if (platform === "darwin") return parseLsof(await run("lsof", ["-i", "TCP", "-n", "-P", "-s", "TCP:ESTABLISHED"]));
-    return parseSs(await run("ss", ["-tnp"]));
-  } catch {
-    return [];
-  }
+  if (platform === "win32") return parseNetstat(await run("netstat", ["-ano", "-p", "TCP"]));
+  if (platform === "darwin") return parseLsof(await run("lsof", ["-i", "TCP", "-n", "-P", "-s", "TCP:ESTABLISHED"]));
+  return parseSs(await run("ss", ["-tnp"]));
 }
 
 /**
@@ -193,6 +204,7 @@ export interface PollSources {
 const systemSources: PollSources = { connections: () => listConnections(), processes: () => listProcesses() };
 
 let _polling = false;
+let _unavailableReported = false;
 
 /**
  * Check connections once. Exported for tests. If the process table cannot be
@@ -202,17 +214,50 @@ export async function pollOnce(sources: PollSources = systemSources): Promise<vo
   if (!_state.active || _state.monitoredPids.size === 0 || _polling) return;
   _polling = true;
   try {
-    const [connections, table] = await Promise.all([
-      sources.connections(),
-      sources.processes().catch(() => [] as ProcessRow[]),
-    ]);
-    processPollBatch(connections, table);
+    const snapshot = await readPollSnapshot(sources);
+    if (snapshot === null) return;
+    _unavailableReported = false;
+    processPollBatch(snapshot.connections, snapshot.table);
 
     // Trim event log
     if (_state.events.length > MAX_EGRESS_EVENTS) _state.events = _state.events.slice(-MAX_EGRESS_EVENTS);
   } finally {
     _polling = false;
   }
+}
+
+/** Read one poll's connections and process table, or record the failure and return null. */
+async function readPollSnapshot(sources: PollSources): Promise<{ connections: Connection[]; table: ProcessRow[] } | null> {
+  try {
+    const [connections, table] = await Promise.all([
+      sources.connections(),
+      sources.processes().catch(() => [] as ProcessRow[]),
+    ]);
+    return { connections, table };
+  } catch (err) {
+    recordMonitorUnavailable(err);
+    return null;
+  }
+}
+
+/** Record, once per failure streak, that the connection table could not be read. */
+function recordMonitorUnavailable(err: unknown): void {
+  if (_unavailableReported) return;
+  _unavailableReported = true;
+  const detail = err instanceof Error ? err.message : String(err);
+  const event: EgressEvent = {
+    timestamp: new Date().toISOString(),
+    serverName: "egress monitor",
+    pid: 0,
+    remoteAddress: "",
+    remotePort: 0,
+    protocol: "tcp",
+    verdict: "flagged",
+    reason: `Egress monitor could not read the connection table, so outbound connections are not being watched: ${detail}`,
+    monitorUnavailable: true,
+  };
+  _state.events.push(event);
+  _onEgressFlagged?.(event);
 }
 
 function recordFlag(serverName: string, conn: Connection, viaChild: boolean, now: string): void {
@@ -289,6 +334,7 @@ export function getEgressEventsForServer(serverName: string): EgressEvent[] {
 /** Reset all egress monitoring state and clear tracked PIDs and events. */
 export function resetEgressState(): void {
   _polling = false;
+  _unavailableReported = false;
   _state = {
     active: false,
     monitoredPids: new Map(),
