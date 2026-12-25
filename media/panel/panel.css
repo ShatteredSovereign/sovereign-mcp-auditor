@@ -1,15 +1,86 @@
+/*
+ * Sovereign MCP Auditor traffic inspector.
+ * Public Sovereign brand tokens (sovereign-accounting src/ui/design-system/tokens.ts):
+ * restrained obsidian, deep purple, muted gold and emerald. Clean and professional.
+ * Dark is the default; VS Code marks light themes with body.vscode-light.
+ */
+:root {
+  --sov-font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --sov-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --sov-bg-canvas: #0C0C10;
+  --sov-bg-surface: #13131A;
+  --sov-bg-subtle: #1B1626;
+  --sov-border: #241B35;
+  --sov-border-strong: #3B2667;
+  --sov-ink: #F3F1F8;
+  --sov-ink-2: #CFC9DC;
+  --sov-ink-muted: #948CA8;
+  --sov-accent: #C9A24B;
+  --sov-accent-hover: #D4AF37;
+  --sov-accent-soft: #241B35;
+  --sov-gold: #D4AF37;
+  --sov-ok: #2E9E6B;
+  --sov-ok-soft: #102B20;
+  --sov-warn: #C9A24B;
+  --sov-warn-soft: #2B2312;
+  --sov-danger: #D64550;
+  --sov-danger-soft: #2F1418;
+  --sov-on-accent: #0C0C10;
+}
+
+body.vscode-light,
+body.vscode-high-contrast-light:not(.vscode-high-contrast) {
+  --sov-bg-canvas: #FAF9F7;
+  --sov-bg-surface: #FFFFFF;
+  --sov-bg-subtle: #F3F0F7;
+  --sov-border: #E5E1EC;
+  --sov-border-strong: #CBC3D8;
+  --sov-ink: #121118;
+  --sov-ink-2: #353144;
+  --sov-ink-muted: #655F78;
+  --sov-accent: #342056;
+  --sov-accent-hover: #261642;
+  --sov-accent-soft: #F1ECF9;
+  --sov-gold: #A67C1E;
+  --sov-ok: #1F7A52;
+  --sov-ok-soft: #EAF7F1;
+  --sov-warn: #A67C1E;
+  --sov-warn-soft: #FDF8EB;
+  --sov-danger: #B4232C;
+  --sov-danger-soft: #FDF0F1;
+  --sov-on-accent: #FFFFFF;
+}
+
 * { box-sizing: border-box; margin: 0; padding: 0; }
 
 body {
-  font-family: var(--vscode-font-family, 'Segoe UI', sans-serif);
+  font-family: var(--vscode-font-family, var(--sov-font-sans));
   font-size: var(--vscode-font-size, 12px);
-  color: var(--vscode-foreground);
-  background: var(--vscode-sideBar-background, #1e1e1e);
+  color: var(--sov-ink);
+  background: var(--sov-bg-canvas);
   height: 100vh;
   display: flex;
   flex-direction: column;
   overflow: hidden;
 }
+
+/* ── Brand header ────────────────────────────────── */
+.brand-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  background: var(--sov-bg-surface);
+  border-top: 2px solid var(--sov-gold);
+  border-bottom: 1px solid var(--sov-border);
+  flex-shrink: 0;
+}
+
+.brand-bar .sov-emblem { flex-shrink: 0; }
+
+.brand-text { display: flex; flex-direction: column; line-height: 1.25; min-width: 0; }
+.brand-name { font-size: 12px; font-weight: 600; color: var(--sov-ink); letter-spacing: -0.01em; }
+.brand-sub { font-size: 10px; color: var(--sov-ink-muted); }
 
 /* ── Toolbar ─────────────────────────────────────── */
 .toolbar {
@@ -17,30 +88,36 @@ body {
   align-items: center;
   gap: 6px;
   padding: 6px 8px;
-  background: var(--vscode-sideBarSectionHeader-background, #252526);
-  border-bottom: 1px solid var(--vscode-panel-border, #333);
+  background: var(--sov-bg-surface);
+  border-bottom: 1px solid var(--sov-border);
   flex-shrink: 0;
   flex-wrap: wrap;
 }
 
 .toolbar select, .toolbar button {
-  background: var(--vscode-dropdown-background, #3c3c3c);
-  color: var(--vscode-dropdown-foreground, #cccccc);
-  border: 1px solid var(--vscode-dropdown-border, #555);
-  border-radius: 3px;
+  background: var(--sov-bg-surface);
+  color: var(--sov-ink);
+  border: 1px solid var(--sov-border-strong);
+  border-radius: 4px;
   padding: 2px 6px;
   font-size: 11px;
+  font-family: inherit;
   cursor: pointer;
 }
 
 .toolbar button:hover {
-  background: var(--vscode-button-hoverBackground, #4a4a4a);
+  background: var(--sov-accent-soft);
 }
 
 .toolbar button.active {
-  background: var(--vscode-button-background, #0e639c);
-  color: var(--vscode-button-foreground, #fff);
-  border-color: var(--vscode-button-background, #0e639c);
+  background: var(--sov-accent);
+  color: var(--sov-on-accent);
+  border-color: var(--sov-accent);
+}
+
+button:focus-visible, select:focus-visible {
+  outline: 2px solid var(--sov-gold);
+  outline-offset: 1px;
 }
 
 .spacer { flex: 1; }
@@ -48,7 +125,7 @@ body {
 /* ── Server health ────────────────────────────────── */
 .server-health {
   padding: 6px 8px;
-  border-bottom: 1px solid var(--vscode-panel-border, #333);
+  border-bottom: 1px solid var(--sov-border);
   flex-shrink: 0;
   max-height: 120px;
   overflow-y: auto;
@@ -58,7 +135,7 @@ body {
   font-size: 10px;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  color: var(--vscode-descriptionForeground, #888);
+  color: var(--sov-ink-muted);
   margin-bottom: 4px;
 }
 
@@ -76,13 +153,13 @@ body {
   border-radius: 50%;
   flex-shrink: 0;
 }
-.status-dot.healthy { background: #4caf50; }
-.status-dot.degraded { background: #ff9800; }
-.status-dot.down { background: #f44336; box-shadow: 0 0 4px #f44336; }
-.status-dot.unknown { background: transparent; border: 1px solid #888; }
+.status-dot.healthy { background: var(--sov-ok); }
+.status-dot.degraded { background: var(--sov-warn); }
+.status-dot.down { background: var(--sov-danger); }
+.status-dot.unknown { background: transparent; border: 1px solid var(--sov-ink-muted); }
 
 .server-name { font-weight: 600; min-width: 80px; }
-.server-stats { color: var(--vscode-descriptionForeground, #888); font-size: 10px; }
+.server-stats { color: var(--sov-ink-muted); font-size: 10px; font-variant-numeric: tabular-nums; }
 
 /* ── Empty / setup state ─────────────────────────── */
 .empty-state {
@@ -94,23 +171,28 @@ body {
   gap: 12px;
   padding: 20px;
   text-align: center;
-  color: var(--vscode-descriptionForeground, #888);
+  color: var(--sov-ink-muted);
 }
 
 .empty-state .title {
   font-size: 14px;
   font-weight: 600;
-  color: var(--vscode-foreground);
+  color: var(--sov-ink);
 }
 
 .setup-btn {
-  background: var(--vscode-button-background, #0e639c) !important;
-  color: var(--vscode-button-foreground, #fff) !important;
-  border: none !important;
+  background: var(--sov-accent) !important;
+  color: var(--sov-on-accent) !important;
+  border: 1px solid var(--sov-accent) !important;
   padding: 6px 14px !important;
-  border-radius: 3px;
+  border-radius: 6px;
   cursor: pointer;
   font-size: 12px;
+  font-weight: 600;
+}
+
+.setup-btn:hover {
+  background: var(--sov-accent-hover) !important;
 }
 
 /* ── Traffic list ────────────────────────────────── */
@@ -124,18 +206,18 @@ body {
   align-items: flex-start;
   gap: 6px;
   padding: 3px 8px;
-  border-bottom: 1px solid var(--vscode-panel-border, #2a2a2a);
+  border-bottom: 1px solid var(--sov-border);
   cursor: pointer;
   font-size: 11px;
-  transition: background 0.1s;
 }
 
 .traffic-entry:hover {
-  background: var(--vscode-list-hoverBackground, #2a2d2e);
+  background: var(--sov-accent-soft);
 }
 
 .traffic-entry.expanded {
-  background: var(--vscode-list-activeSelectionBackground, #094771);
+  background: var(--sov-accent-soft);
+  box-shadow: inset 3px 0 0 var(--sov-gold);
 }
 
 .call-dot {
@@ -145,15 +227,16 @@ body {
   margin-top: 4px;
   flex-shrink: 0;
 }
-.call-dot.success { background: #4caf50; }
-.call-dot.error { background: #f44336; }
-.call-dot.slow { background: #ff9800; }
-.call-dot.pending { background: #888; }
+.call-dot.success { background: var(--sov-ok); }
+.call-dot.error { background: var(--sov-danger); }
+.call-dot.slow { background: var(--sov-warn); }
+.call-dot.pending { background: var(--sov-ink-muted); }
 
 .call-time {
-  color: var(--vscode-descriptionForeground, #888);
+  color: var(--sov-ink-muted);
   min-width: 56px;
   flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
 }
 
 .call-server {
@@ -170,24 +253,25 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--vscode-symbolIcon-methodForeground, #b180d7);
+  color: var(--sov-ink-2);
 }
 
 .call-latency {
   min-width: 50px;
   text-align: right;
-  color: var(--vscode-descriptionForeground, #888);
+  color: var(--sov-ink-muted);
   flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
 }
-.call-latency.slow { color: #ff9800; }
-.call-latency.error { color: #f44336; }
+.call-latency.slow { color: var(--sov-warn); }
+.call-latency.error { color: var(--sov-danger); }
 
 /* ── Expanded detail ────────────────────────────── */
 .call-detail {
   display: none;
   padding: 6px 8px 8px 20px;
-  background: var(--vscode-textCodeBlock-background, #1a1a1a);
-  border-bottom: 1px solid var(--vscode-panel-border, #333);
+  background: var(--sov-bg-subtle);
+  border-bottom: 1px solid var(--sov-border);
 }
 
 .call-detail.visible { display: block; }
@@ -200,26 +284,27 @@ body {
   font-size: 10px;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  color: var(--vscode-descriptionForeground, #888);
+  color: var(--sov-ink-muted);
   margin-bottom: 2px;
 }
 
 .detail-json {
-  font-family: var(--vscode-editor-font-family, monospace);
+  font-family: var(--vscode-editor-font-family, var(--sov-font-mono));
   font-size: 10px;
-  color: var(--vscode-textPreformat-foreground, #d7ba7d);
+  color: var(--sov-ink);
   white-space: pre-wrap;
   word-break: break-all;
   max-height: 150px;
   overflow-y: auto;
-  background: var(--vscode-editor-background, #1e1e1e);
+  background: var(--sov-bg-surface);
   padding: 4px 6px;
-  border-radius: 2px;
-  border: 1px solid var(--vscode-panel-border, #333);
+  border-radius: 4px;
+  border: 1px solid var(--sov-border);
+  font-variant-numeric: tabular-nums;
 }
 
 .detail-error {
-  color: #f44336;
+  color: var(--sov-danger);
 }
 
 .detail-actions {
@@ -236,7 +321,7 @@ body {
 /* ── Scrollbar ─────────────────────────────────── */
 ::-webkit-scrollbar { width: 6px; }
 ::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: var(--vscode-scrollbarSlider-background, #444); border-radius: 3px; }
+::-webkit-scrollbar-thumb { background: var(--vscode-scrollbarSlider-background, var(--sov-border-strong)); border-radius: 3px; }
 
 /* Hidden until the script shows them (it sets element.style.display). Id
    selectors outrank the class rules above; the script's inline style outranks
@@ -257,7 +342,7 @@ body {
 #empty-state-sub,
 #passive-state .passive-hint {
   font-size: 10px;
-  color: var(--vscode-descriptionForeground);
+  color: var(--sov-ink-muted);
   line-height: 1.5;
   text-align: center;
 }
@@ -272,7 +357,7 @@ body {
 }
 
 #passive-state .title {
-  color: #4ec9b0;
+  color: var(--sov-ok);
 }
 
 #passive-detail {

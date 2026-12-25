@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- Brand alignment with the public Sovereign identity (Crown emblem; restrained obsidian, deep-purple, muted-gold and emerald palette). The Traffic Inspector webview gains a Crown header and Sovereign tokens that follow VS Code's dark and light themes, with emerald for healthy calls, muted gold for slow calls and muted crimson for errors instead of the earlier bright status colors. The activity bar icon (`media/mcp-icon.svg`) is now a `currentColor` Crown with an audit magnifier, and the GitHub Pages landing page (`docs/index.html`) uses the Crown, Sovereign tokens for light and `prefers-color-scheme: dark`, and no gradients or glow. No behavior, CSP, or packaging changes.
+
 ## 0.4.1 (2026-12-24)
 
 ### Fixed
