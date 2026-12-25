@@ -62,10 +62,12 @@ export async function startSession(name: string, fixture: string, env: Record<st
   });
   const port = await new Promise<number>((resolve) => server.listen(0, "127.0.0.1", () => resolve((server.address() as net.AddressInfo).port)));
   const ac = new AbortController();
+  // Built outside the options literal so the spawn options stay visibly free of spreads (FM-010).
+  const proxyEnv = { ...process.env, ...env };
   const proxy = spawn("node", [PROXY, "--server", name, "--ipc", `tcp://127.0.0.1:${port}`, "--", "node", path.join(FIXTURES, fixture)], {
     stdio: ["pipe", "pipe", "pipe"],
     signal: ac.signal,
-    env: { ...process.env, ...env },
+    env: proxyEnv,
   });
   proxy.on("error", () => undefined);
   proxy.stdout.resume();

@@ -26,7 +26,7 @@ jobs:
       - run: npm ci
       - run: npm run test:coverage
       - name: Sovereign Repo Standard PR Gate
-        run: npx --yes sovereign-repo-standard@0.6.3 pr-gate . --strict
+        run: npx --yes sovereign-repo-standard@0.6.4 pr-gate . --strict
       - name: Sovereign Repo Guardrails Secrets (src, scripts, workflows)
         run: |
           npx --yes sovereign-repo-guardrails@0.4.2 secrets --root src
