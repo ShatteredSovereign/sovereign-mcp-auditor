@@ -23,6 +23,7 @@
 import { createHash } from "crypto";
 import * as fs from "fs";
 import * as path from "path";
+import { readBoundedUtf8 } from "./boundedRead";
 import { isKnownSource, type McpConfigSource } from "./configSources";
 
 /** One file a session rewrote. */
@@ -121,6 +122,8 @@ export function parseSession(text: string): Session | null {
   return files.some((f) => f === null) ? null : { version: 1, pid: record.pid, startedAt: record.startedAt, ipcPath: record.ipcPath, files: files as SessionFile[] };
 }
 
+const MAX_SESSION_JOURNAL_BYTES = 1024 * 1024;
+
 /** Every readable journal in `sessionsDir`. Unreadable ones are left on disk and skipped. */
 export function loadSessions(sessionsDir: string): StoredSession[] {
   if (!fs.existsSync(sessionsDir)) return [];
@@ -130,7 +133,7 @@ export function loadSessions(sessionsDir: string): StoredSession[] {
     const journalPath = path.join(sessionsDir, name);
     let text: string;
     try {
-      text = fs.readFileSync(journalPath, "utf-8");
+      text = readBoundedUtf8(journalPath, MAX_SESSION_JOURNAL_BYTES, { noFollow: true });
     } catch {
       continue;
     }

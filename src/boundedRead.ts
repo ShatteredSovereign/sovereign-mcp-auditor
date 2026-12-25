@@ -30,9 +30,16 @@ function readFdExact(fd: number, size: number): Buffer {
   return buf.subarray(0, offset);
 }
 
+/** Options for {@link readBoundedUtf8}. */
+export interface BoundedReadOptions {
+  /** Refuse symlinks atomically via `O_NOFOLLOW` when supported by the OS. */
+  readonly noFollow?: boolean;
+}
+
 /** Read a regular file as UTF-8, refusing anything larger than `maxBytes`. */
-export function readBoundedUtf8(target: string, maxBytes: number): string {
-  const fd = fs.openSync(target, "r");
+export function readBoundedUtf8(target: string, maxBytes: number, options?: BoundedReadOptions): string {
+  const noFollow = options?.noFollow && typeof fs.constants.O_NOFOLLOW === "number" ? fs.constants.O_NOFOLLOW : 0;
+  const fd = fs.openSync(target, fs.constants.O_RDONLY | noFollow);
   try {
     const stat = fs.fstatSync(fd);
     if (!stat.isFile()) throw new Error("not a regular file");
