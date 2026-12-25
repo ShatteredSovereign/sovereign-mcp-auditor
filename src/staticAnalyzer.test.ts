@@ -95,4 +95,16 @@ describe("analyzeServerSource", () => {
     expect(result.summary).toMatch(/1 file\(s\) or folder\(s\) could not be read/);
     expect(result.reason).toContain("locked.js");
   });
+
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)("names folders it could not list", () => {
+    fs.writeFileSync(path.join(dir, "ok.js"), "const a = 1;\n");
+    const locked = path.join(dir, "locked");
+    fs.mkdirSync(locked);
+    fs.writeFileSync(path.join(locked, "hidden.js"), "eval(x)");
+    fs.chmodSync(locked, 0o000);
+    const result = analyzeServerSource("s", dir);
+    fs.chmodSync(locked, 0o700);
+    expect(result.summary).toMatch(/1 file\(s\) or folder\(s\) could not be read/);
+    expect(result.reason).toContain("locked");
+  });
 });

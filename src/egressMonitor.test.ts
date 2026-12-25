@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
   getEgressEventsForServer,
+  listConnections,
   getEgressState,
   isLocalAddress,
   parseLsof,
@@ -125,5 +126,40 @@ describe("pollOnce", () => {
     registerServerPid("files", 500);
     await pollOnce({ ...sources, processes: async () => { throw new Error("no ps"); } });
     expect(flagged).toEqual(["500"]);
+  });
+
+  it("records an unreadable connection table once per failure streak instead of seeing no connections", async () => {
+    const seen: string[] = [];
+    startEgressMonitoring((e) => seen.push(e.monitorUnavailable ? "unavailable" : String(e.pid)), 60_000);
+    registerServerPid("files", 500);
+    const failing = { ...sources, connections: async (): Promise<never> => { throw new Error("spawn ss ENOENT"); } };
+
+    await pollOnce(failing);
+    await pollOnce(failing);
+    expect(seen).toEqual(["unavailable"]);
+    const [event] = getEgressState().events;
+    expect(event).toMatchObject({ monitorUnavailable: true, verdict: "flagged" });
+    expect(event?.reason).toContain("spawn ss ENOENT");
+    expect([...getEgressState().flaggedServers]).toEqual([]);
+
+    await pollOnce(sources); // a successful poll ends the streak
+    await pollOnce(failing);
+    expect(seen).toEqual(["unavailable", "500", "502", "unavailable"]);
+  });
+});
+
+describe("listConnections", () => {
+  it("lists connections on this platform", async () => {
+    expect(Array.isArray(await listConnections())).toBe(true);
+  });
+
+  it.runIf(process.platform === "linux")("rejects instead of returning no connections when ss cannot run", async () => {
+    const pathBefore = process.env["PATH"];
+    process.env["PATH"] = "/nonexistent-sovereign-test-path";
+    try {
+      await expect(listConnections("linux")).rejects.toThrow();
+    } finally {
+      process.env["PATH"] = pathBefore;
+    }
   });
 });

@@ -148,20 +148,26 @@ function compareTools(before: Record<string, string>, after: Record<string, stri
   return names.map((tool) => diffOneTool(tool, before[tool], after[tool])).filter((c): c is ToolChange => c !== null);
 }
 
+/** Field name reported when a pinned or current definition is not a JSON object. */
+const UNPARSABLE_DEFINITION = "(unparsable definition)";
+
 function changedFields(before: string, after: string): string[] {
   const a = parseObject(before);
   const b = parseObject(after);
+  // A definition that cannot be parsed has unknown fields; name that instead of reporting none.
+  if (a === null || b === null) return [UNPARSABLE_DEFINITION];
   return [...new Set([...Object.keys(a), ...Object.keys(b)])]
     .filter((field) => canonicalJson(a[field]) !== canonicalJson(b[field]))
     .sort();
 }
 
-function parseObject(text: string): Record<string, unknown> {
+/** The stored definition as an object, or null when it is not a JSON object (for example corrupt storage). */
+function parseObject(text: string): Record<string, unknown> | null {
   try {
     const value = JSON.parse(text) as unknown;
-    return value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+    return value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
   } catch {
-    return {};
+    return null;
   }
 }
 

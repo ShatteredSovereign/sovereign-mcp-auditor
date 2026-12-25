@@ -340,10 +340,11 @@ function reportConfigProblems(): void {
   );
 }
 
-function notifyEgressEvent(event: { serverName: string; viaChild?: boolean; pid: number; remoteAddress: string; remotePort: number }): void {
+function notifyEgressEvent(event: { serverName: string; viaChild?: boolean; pid: number; remoteAddress: string; remotePort: number; reason?: string; monitorUnavailable?: boolean }): void {
   const child = event.viaChild ? ` (child process ${event.pid})` : "";
-  const msg = `⚠️ MCP Auditor: ${event.serverName}${child} connected to external address ${event.remoteAddress}:${event.remotePort}`;
-  void vscode.window.showWarningMessage(msg, "View Details").then((choice) => {
+  // An unreadable connection table is reported too, so silence is never mistaken for "no outbound connections".
+  const msg = event.monitorUnavailable ? `Sovereign MCP Auditor: ${event.reason ?? "egress monitor could not read the connection table"}` : `⚠️ MCP Auditor: ${event.serverName}${child} connected to external address ${event.remoteAddress}:${event.remotePort}`;
+  void vscode.window.showWarningMessage(msg, ...(event.monitorUnavailable ? [] : ["View Details"])).then((choice) => {
     if (choice === "View Details") void vscode.commands.executeCommand("sovereign-mcp-auditor.panel.focus");
   });
 }

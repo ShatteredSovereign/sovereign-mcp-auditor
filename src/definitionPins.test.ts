@@ -86,4 +86,19 @@ describe("DefinitionPins", () => {
     expect(listingFingerprint(ENDPOINT, [add, { name: "b" }])).toBe(listingFingerprint(ENDPOINT, [{ name: "b" }, add]));
     expect(listingFingerprint(ENDPOINT, [add])).not.toBe(listingFingerprint(ENDPOINT, [{ ...add, description: "x" }]));
   });
+
+  it("names an unparsable stored definition instead of reporting no changed fields", async () => {
+    const storage = memory();
+    const pins = new DefinitionPins(storage);
+    await pins.check("s", ENDPOINT, [add]);
+    const stored = storage.data.get("toolPins.v1:s") as { tools: Record<string, unknown> };
+    stored.tools["add"] = "{not json";
+    const result = await pins.check("s", ENDPOINT, [add]);
+    expect(result.status).toBe("changed");
+    if (result.status !== "changed") return;
+    expect(result.changes.map((c) => [c.tool, c.kind, c.fields])).toEqual([["add", "modified", ["(unparsable definition)"]]]);
+    stored.tools["add"] = "[1, 2]";
+    const arrayStored = await pins.check("s", ENDPOINT, [add]);
+    expect(arrayStored.status === "changed" && arrayStored.changes[0]?.fields).toEqual(["(unparsable definition)"]);
+  });
 });

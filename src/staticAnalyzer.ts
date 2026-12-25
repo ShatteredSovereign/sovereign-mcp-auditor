@@ -220,9 +220,11 @@ function readDirEntries(dir: string, unreadable: string[]): fs.Dirent[] {
   try {
     return fs.readdirSync(dir, { withFileTypes: true });
   } catch {
+    // Accounted, not silent: the folder is recorded in `unreadable`, which the
+    // result reports in its summary and reason (see analyzeServerSource).
     unreadable.push(dir);
-    return [];
   }
+  return [];
 }
 
 function walkDir(dir: string, unreadable: string[], depth = 0): string[] {
