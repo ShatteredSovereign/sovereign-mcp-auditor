@@ -6,6 +6,7 @@
 
 import * as fs from "fs";
 import * as path from "path";
+import { readBoundedUtf8 } from "./boundedRead";
 import { AUDIT_SCHEMA_VERSION, DEFAULT_AUDIT_FILENAME, sanitizeField, type AuditLogRecord } from "./auditLog";
 import type { CallStatus } from "./trafficLog";
 
@@ -41,10 +42,13 @@ export interface AuditFilter {
 }
 
 const VALID_STATUSES = new Set<string>(["pending", "success", "error", "timeout"]);
+/** Maximum bytes read from a single audit log file (64 MiB). */
+export const MAX_AUDIT_LOG_BYTES = 64 * 1024 * 1024;
 
 /** Discover log files to read in chronological order (oldest rotated first, active file last). */
 export function discoverAuditFiles(targetPath: string, includeRotated = true): string[] {
-  const st = fs.statSync(targetPath);
+  const st = fs.lstatSync(targetPath);
+  if (st.isSymbolicLink()) throw new Error(`refusing symlinked audit log path: ${targetPath}`);
   const active = st.isDirectory() ? path.join(targetPath, DEFAULT_AUDIT_FILENAME) : targetPath;
   return collectRotatedAndActive(active, includeRotated);
 }
@@ -147,12 +151,13 @@ export function parseAuditJsonl(content: string): { records: AuditLogRecord[]; s
 }
 
 /** Read one audit log file or directory of rotated audit logs. */
-export function readAuditLog(targetPath: string, options: { includeRotated?: boolean } = {}): ReadAuditLogResult {
+export function readAuditLog(targetPath: string, options: { includeRotated?: boolean; maxBytes?: number } = {}): ReadAuditLogResult {
+  const maxBytes = options.maxBytes ?? MAX_AUDIT_LOG_BYTES;
   const files = discoverAuditFiles(targetPath, options.includeRotated ?? true);
   const records: AuditLogRecord[] = [];
   let skippedLines = 0;
   for (const file of files) {
-    const parsed = parseAuditJsonl(fs.readFileSync(file, "utf8"));
+    const parsed = parseAuditJsonl(readBoundedUtf8(file, maxBytes, { noFollow: true }));
     for (const rec of parsed.records) records.push(rec);
     skippedLines += parsed.skippedLines;
   }

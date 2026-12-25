@@ -102,4 +102,19 @@ describe("auditLogReader", () => {
     expect(table).toContain("TIME (UTC)");
     expect(table).toContain("1 malformed/partial JSONL line(s) skipped");
   });
+
+  it("refuses symlinked audit log paths and oversized log files (FM-009 / FM-011)", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-audit-hardening-"));
+    try {
+      const realLog = path.join(dir, "real.jsonl");
+      fs.writeFileSync(realLog, '{"timestamp":"2026-12-25T00:00:00Z","server":"s","method":"tools/call"}\n');
+      const linkLog = path.join(dir, "link.jsonl");
+      fs.symlinkSync(realLog, linkLog);
+
+      expect(() => readAuditLog(linkLog)).toThrow(/symlink/i);
+      expect(() => readAuditLog(realLog, { maxBytes: 16 })).toThrow(/exceeds 16 byte limit/);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
