@@ -487,3 +487,11 @@ Other open-source projects by [Tyler Tolbert](https://github.com/ShatteredSovere
 - [sovereign-repo-guardrails](https://github.com/ShatteredSovereign/sovereign-repo-guardrails): secret scan, dead exports, dependency audit and code-smell ratchets for a repository.
 - [sovereign-pdf-extract](https://github.com/ShatteredSovereign/sovereign-pdf-extract): local-first PDF and offline OCR text extraction with deterministic review flags.
 - [sovereign-accounting](https://github.com/ShatteredSovereign/sovereign-accounting): local-first double-entry bookkeeping CLI where agents propose, code checks, and only people sign.
+
+## Infinite Systems
+
+Infinite Systems LLC publishes this project. These pages are on the company site:
+
+- [Infinite Systems](https://infinitesystems.org): company home
+- [Open-source packages](https://infinitesystems.org/open-source): MIT packages from Infinite Systems, including this one
+- [Live demos](https://infinitesystems.org/demo): interactive browser sandboxes, no signup required
