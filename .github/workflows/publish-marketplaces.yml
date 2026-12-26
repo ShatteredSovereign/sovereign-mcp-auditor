@@ -1,0 +1,99 @@
+name: Publish Marketplaces
+
+# Manual publish of an already released .vsix to the VS Code Marketplace and Open VSX.
+# Authenticates with GitHub OIDC trusted publishing, so no Marketplace PAT or Open VSX
+# token is stored in the repository. Each registry must list this repository and this
+# workflow file as a trusted publisher before a run can succeed.
+#
+# The .vsix comes from the GitHub Release for the tag, so both listings get the exact
+# file the release workflow built and verified.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag whose .vsix to publish (for example v0.4.1)"
+        required: true
+        default: "v0.4.1"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-marketplaces-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  fetch:
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download the released .vsix and check its version
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          if [[ ! "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Tag must look like v1.2.3, got: ${TAG}"
+            exit 1
+          fi
+          mkdir -p vsix
+          gh release download "${TAG}" --repo "${REPO}" --pattern '*.vsix' --dir vsix
+          count="$(find vsix -name '*.vsix' | wc -l)"
+          if [ "${count}" != "1" ]; then
+            echo "Expected exactly one .vsix on ${TAG}, found ${count}"
+            exit 1
+          fi
+          file="$(find vsix -name '*.vsix')"
+          version="$(unzip -p "${file}" extension/package.json | node -p "JSON.parse(require('fs').readFileSync(0, 'utf8')).version")"
+          if [ "v${version}" != "${TAG}" ]; then
+            echo "The .vsix on ${TAG} is version ${version}"
+            exit 1
+          fi
+          sha256sum "${file}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: marketplace-vsix
+          path: vsix/*.vsix
+          if-no-files-found: error
+
+  marketplace:
+    needs: fetch
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # VS Code Marketplace trusted publishing (OIDC)
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: marketplace-vsix
+          path: vsix
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Publish to the VS Code Marketplace
+        shell: bash
+        run: npx --yes @vscode/vsce@4.1.1 publish --oidc --packagePath vsix/*.vsix --skip-duplicate
+
+  open-vsx:
+    needs: fetch
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # Open VSX trusted publishing (OIDC)
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: marketplace-vsix
+          path: vsix
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Publish to Open VSX
+        shell: bash
+        run: npx --yes ovsx@1.5.0 publish --trusted-publishing --packagePath vsix/*.vsix --skip-duplicate
