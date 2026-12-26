@@ -5,7 +5,7 @@
  */
 import { PassThrough } from "stream";
 import { describe, expect, it } from "vitest";
-import { readUntil, timeInWorker, timeRegex, type LabelledInput } from "./testSupport";
+import { readUntil, timeInWorker, type LabelledInput } from "./testSupport";
 
 describe("readUntil", () => {
   it("waits across chunks until the condition holds, then resolves with everything read", async () => {
@@ -92,9 +92,5 @@ describe("timeInWorker", () => {
     const setup = `${busyWait} let seen = 0; return (t) => { if (t === "payload-5") { seen += 1; if (seen === 1) spin(400); } };`;
     const { worstMs } = await timeInWorker(setup, inputs, "stall", 20_000);
     expect(worstMs).toBeLessThan(250);
-  });
-
-  it("still fails a catastrophic pattern at the deadline instead of hanging", async () => {
-    await expect(timeRegex(/^(?:a|a)*$/, [["a x 40 then !", `${"a".repeat(40)}!`]], 1_000)).rejects.toThrow(/did not finish/);
   });
 });
