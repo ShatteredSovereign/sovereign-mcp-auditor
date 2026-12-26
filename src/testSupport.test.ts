@@ -5,7 +5,7 @@
  */
 import { PassThrough } from "stream";
 import { describe, expect, it } from "vitest";
-import { readUntil } from "./testSupport";
+import { readUntil, timeInWorker, type LabelledInput } from "./testSupport";
 
 describe("readUntil", () => {
   it("waits across chunks until the condition holds, then resolves with everything read", async () => {
@@ -73,5 +73,24 @@ describe("readUntil", () => {
     await read;
 
     expect([stream.listenerCount("data"), stream.listenerCount("end"), stream.listenerCount("close"), stream.listenerCount("error")]).toEqual([0, 0, 0, 0]);
+  });
+});
+
+describe("timeInWorker", () => {
+  const inputs: LabelledInput[] = Array.from({ length: 12 }, (_, i) => [`input ${String(i)}`, `payload-${String(i)}`]);
+  const busyWait = "const spin = (ms) => { const end = performance.now() + ms; while (performance.now() < end) {} };";
+
+  it("reports a consistently slow input as slow (a real ReDoS is slow on every sample)", async () => {
+    const setup = `${busyWait} return (t) => { if (t === "payload-7") spin(300); };`;
+    const { worstLabel, worstMs } = await timeInWorker(setup, inputs, "slow", 20_000);
+    expect(worstLabel).toBe("input 7");
+    expect(worstMs).toBeGreaterThan(250);
+  });
+
+  it("does not let a one-off stall on one sample fail the budget", async () => {
+    // The warm-up calls run on input 0; the stall hits only the first timed call of input 5.
+    const setup = `${busyWait} let seen = 0; return (t) => { if (t === "payload-5") { seen += 1; if (seen === 1) spin(400); } };`;
+    const { worstMs } = await timeInWorker(setup, inputs, "stall", 20_000);
+    expect(worstMs).toBeLessThan(250);
   });
 });

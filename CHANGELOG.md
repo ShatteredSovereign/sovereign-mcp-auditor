@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- ReDoS budget timing (`src/testSupport.ts`): the timing worker now warms up on a full-size hostile input, and an input that is far slower than the typical input is re-timed and judged by the median of five samples. A single GC pause or scheduler stall on a shared CI runner no longer fails the budget: `main` CI (9f3384e) failed on macOS / Node 24 with `escapeWindowsArgument` measured at 258.4 ms against the unchanged 250 ms budget, while the same call takes about 20-35 ms locally and passed on the other five jobs. The 250 ms and 100 ms budgets are unchanged, and a consistently slow input (a real ReDoS or quadratic path) is still reported as slow, with tests for both cases.
+
 ### Changed
 
 - Brand alignment with the public Sovereign identity (Crown emblem; restrained obsidian, deep-purple, muted-gold and emerald palette). The Traffic Inspector webview gains a Crown header and Sovereign tokens that follow VS Code's dark and light themes, with emerald for healthy calls, muted gold for slow calls and muted crimson for errors instead of the earlier bright status colors. The activity bar icon (`media/mcp-icon.svg`) is now a `currentColor` Crown with an audit magnifier, and the GitHub Pages landing page (`docs/index.html`) uses the Crown, Sovereign tokens for light and `prefers-color-scheme: dark`, and no gradients or glow. No behavior, CSP, or packaging changes.
