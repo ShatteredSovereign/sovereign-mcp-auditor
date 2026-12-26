@@ -7,7 +7,8 @@
  */
 
 import { spawn as nodeSpawn } from "node:child_process";
-import { closeSync, openSync, readSync, writeFileSync } from "node:fs";
+import { closeSync, constants, openSync, readSync, writeFileSync } from "node:fs";
+import { decodeUtf8Fatal, decodeUtf8FatalPrefix } from "./boundedRead";
 import { createInterface } from "node:readline";
 import type { Readable, Writable } from "node:stream";
 import { runFeedback } from "./feedbackCli";
@@ -205,7 +206,8 @@ const MAX_ERROR_FILE_BYTES = 800_000;
  * @throws If the file cannot be opened or read.
  */
 export function readFileStart(path: string): string {
-  const fd = openSync(path, "r");
+  const noFollow = typeof constants.O_NOFOLLOW === "number" ? constants.O_NOFOLLOW : 0;
+  const fd = openSync(path, constants.O_RDONLY | noFollow);
   try {
     const buffer = Buffer.alloc(MAX_ERROR_FILE_BYTES);
     // No position: pipes and other streams that cannot seek (/dev/stdin) are read from where they are.
@@ -215,7 +217,8 @@ export function readFileStart(path: string): string {
       if (got === 0) break;
       bytes += got;
     }
-    return buffer.toString("utf8", 0, bytes);
+    const slice = buffer.subarray(0, bytes);
+    return bytes === MAX_ERROR_FILE_BYTES ? decodeUtf8FatalPrefix(slice) : decodeUtf8Fatal(slice);
   } finally {
     closeSync(fd);
   }

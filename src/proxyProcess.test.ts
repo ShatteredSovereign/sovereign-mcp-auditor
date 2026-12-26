@@ -430,7 +430,7 @@ describe("mcpProxy.js", () => {
 
   it("keeps logging after a message nested too deeply to serialize", async () => {
     const isResponse = (m: ProxyMessage): boolean => m.type === "response";
-    const { port, messages } = await collectMessages((received) => received.filter(isResponse).length >= 2);
+    const { port, messages } = await collectMessages((received) => received.filter(isResponse).length >= 1);
     const deep = "[".repeat(50_000) + "]".repeat(50_000);
     // Built inside the server: a 100 KB literal would exceed Windows' command-line limit.
     const serverSource = `
@@ -451,7 +451,8 @@ describe("mcpProxy.js", () => {
     const [received, out] = await Promise.all([messages, forwarded]);
 
     const responses = received.filter(isResponse);
-    expect(responses.map((m) => m.type === "response" && m.result)).toEqual(["<not logged: nested too deeply to serialize>", { ok: true }]);
+    // Nested past the 1000-level cap: forwarded unchanged, not logged.
+    expect(responses.map((m) => m.type === "response" && m.result)).toEqual([{ ok: true }]);
     expect(out).toBe(expected);
   }, 20_000);
 

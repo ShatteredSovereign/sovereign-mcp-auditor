@@ -1,13 +1,21 @@
 # Changelog
 
-## Unreleased
+## [Unreleased]
+
+### Added
+
+- CLI `help` is accepted as an alias of `--help`. Help and version succeed only when every argument belongs to that request.
 
 ### Fixed
 
+- Unknown CLI flags fail closed on every entry point, including trailing flags after `--help`, `-h`, `help`, `--version` and `-v` (`--bogus`, `-Z`, `--unknown=1`). The command prints a stderr usage error and exits 2 instead of ignoring the extra flag.
+- Hostile MCP inputs fail closed: plain JSON configs can no longer bypass the 1000-level nesting cap that `JSON.parse` does not enforce; JSON-RPC logging, proxy messages and audit JSONL skip payloads nested deeper than that cap; config files, audit logs and `--error-file` attachments that are not valid UTF-8 are refused; `--error-file` does not follow a symlink.
+- Untrusted-input ReDoS tests: the worker hang detector is 60 s so a slow runner can finish timing every hostile input. The 250 ms budget is unchanged.
 - ReDoS budget timing (`src/testSupport.ts`): the timing worker now warms up on a full-size hostile input, and an input that is far slower than the typical input is re-timed and judged by the median of five samples. A single GC pause or scheduler stall on a shared CI runner no longer fails the budget: `main` CI (9f3384e) failed on macOS / Node 24 with `escapeWindowsArgument` measured at 258.4 ms against the unchanged 250 ms budget, while the same call takes about 20-35 ms locally and passed on the other five jobs. The 250 ms and 100 ms budgets are unchanged, and a consistently slow input (a real ReDoS or quadratic path) is still reported as slow, with tests for both cases.
 
 ### Changed
 
+- Public copy names Grok Build instead of Cursor in the README install notes, GitHub Pages landing page and issue templates. Technical identifiers such as `.cursor/mcp.json` and the `cursor` editor CLI are unchanged.
 - README: a short Infinite Systems section links to the company home, the open-source packages page, and the live browser demos.
 - Brand alignment with the public Sovereign identity (Crown emblem; restrained obsidian, deep-purple, muted-gold and emerald palette). The Traffic Inspector webview gains a Crown header and Sovereign tokens that follow VS Code's dark and light themes, with emerald for healthy calls, muted gold for slow calls and muted crimson for errors instead of the earlier bright status colors. The activity bar icon (`media/mcp-icon.svg`) is now a `currentColor` Crown with an audit magnifier, and the GitHub Pages landing page (`docs/index.html`) uses the Crown, Sovereign tokens for light and `prefers-color-scheme: dark`, and no gradients or glow. No behavior, CSP, or packaging changes.
 

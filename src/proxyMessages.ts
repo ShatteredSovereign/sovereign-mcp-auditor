@@ -7,6 +7,9 @@
  * messages and returns `null` for everything else.
  */
 
+import { MAX_NESTING } from "./jsonc";
+import { exceedsMaxNesting } from "./jsonNesting";
+
 /**
  * Which side of the MCP connection started an exchange. Servers send their own
  * requests (`sampling/createMessage`, `roots/list`) and notifications
@@ -170,6 +173,7 @@ export function parseProxyMessage(line: string): ProxyMessage | null {
     return null;
   }
   if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+  if (exceedsMaxNesting(value, MAX_NESTING)) return null;
   const fields = value as Fields;
 
   return typeof fields.type === "string" ? dispatchProxyMessage(fields.type, fields) : null;

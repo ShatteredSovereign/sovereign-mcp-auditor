@@ -1,6 +1,6 @@
 import { execFileSync, spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough, Writable } from "node:stream";
@@ -227,6 +227,14 @@ describe("feedbackMain", () => {
     expect(readFileStart(small)).toBe("short log");
     expect(() => readFileStart(dir)).toThrow();
     expect(() => readFileStart(join(dir, "missing.log"))).toThrow();
+    const bad = join(dir, "bad.log");
+    writeFileSync(bad, Buffer.from([0xff, 0xfe, 0xfd]));
+    expect(() => readFileStart(bad)).toThrow(/UTF-8/);
+    if (process.platform !== "win32") {
+      const link = join(dir, "link.log");
+      symlinkSync(small, link);
+      expect(() => readFileStart(link)).toThrow();
+    }
     const outFile = join(dir, "report.md");
     const p = proc(new PassThrough(), fakeSpawn({ code: 0 }).spawn);
     const code = await feedbackMain(["--bug", "--title", "T", "--message", "M", "--error-file", big, "--out", outFile, "--no-open"], { pkg: { name: "pkg-x", version: "1" }, command: "pkg-x" }, p.proc);

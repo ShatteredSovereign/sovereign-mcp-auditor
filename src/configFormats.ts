@@ -1,7 +1,7 @@
 /**
  * @file configFormats.ts
  * @description Turn the text of a config file into a plain value, whatever
- * its format: JSONC (VS Code, Cursor, Claude, Windsurf, Devin), JSON5
+ * its format: JSONC (VS Code, Grok Build, Claude, Windsurf, Devin), JSON5
  * (OpenClaw), the YAML subset in yamlSubset.ts (Hermes Agent) or the TOML
  * subset in tomlSubset.ts (Grok Build).
  *
@@ -11,7 +11,8 @@
  * {@link unreadableReason} recognises.
  */
 
-import { JsoncError, parseJsonc } from "./jsonc";
+import { JsoncError, MAX_NESTING, parseJsonc } from "./jsonc";
+import { exceedsMaxNesting } from "./jsonNesting";
 import { Json5Error, parseJson5 } from "./json5";
 import { parseTomlSubset, TomlSubsetError } from "./tomlSubset";
 import { parseYamlSubset, UnreadableSection, YamlSubsetError } from "./yamlSubset";
@@ -29,11 +30,15 @@ export type ParsedConfig = { readonly ok: true; readonly value: unknown } | { re
  * which also gives the line and column of a real syntax error.
  */
 function parseJsoncFast(text: string): unknown {
+  let value: unknown;
   try {
-    return JSON.parse(text);
+    value = JSON.parse(text);
   } catch {
     return parseJsonc(text);
   }
+  // JSON.parse accepts deeper nesting than the JSONC reader; keep one cap for every config.
+  if (exceedsMaxNesting(value, MAX_NESTING)) throw new JsoncError(`Nested more than ${MAX_NESTING} levels deep`, 1, 1);
+  return value;
 }
 
 const PARSERS: Record<ConfigFormat, { readonly parse: (text: string) => unknown; readonly name: string }> = {

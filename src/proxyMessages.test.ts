@@ -63,6 +63,14 @@ describe("parseProxyMessage", () => {
     expect(parseProxyMessage(line({ type: "server-error", server: "s" }))).toEqual({ type: "server-error", server: "s", error: "unknown error" });
   });
 
+  it("rejects a message nested deeper than 1000 and does not pollute Object.prototype", () => {
+    const deep = `{"type":"request","entryId":"e","timestamp":1,"method":"m","params":${'{"a":'.repeat(1001)}1${"}".repeat(1001)}}`;
+    expect(parseProxyMessage(deep)).toBeNull();
+    const proto = parseProxyMessage('{"type":"request","entryId":"e","timestamp":1,"method":"m","__proto__":{"polluted":true}}');
+    expect(proto).toMatchObject({ type: "request", method: "m" });
+    expect((Object.prototype as { polluted?: unknown }).polluted).toBeUndefined();
+  });
+
   it("reads the initiator, treating a missing or unknown value as the client (proxies before 0.2)", () => {
     const fromServer = parseProxyMessage(line({ type: "request", initiator: "server", entryId: "e", timestamp: 1, method: "sampling/createMessage" }));
     expect(fromServer).toMatchObject({ initiator: "server" });
