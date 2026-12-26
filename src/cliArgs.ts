@@ -4,9 +4,12 @@
  *
  *   sovereign-mcp-auditor scan [--workspace <dir>] [--format text|json|sarif] [--fail-on <level>]
  *                              [--sarif-root <dir>] [--json] [--no-global]
- *   sovereign-mcp-auditor --help | --version
+ *   sovereign-mcp-auditor --help | help | --version
  *   sovereign-mcp-auditor audit-log ...  (handled in cli.ts; see auditLogCli.ts)
  *   sovereign-mcp-auditor feedback ...   (handled in cli.ts; see feedbackCli.ts)
+ *
+ * Help and version succeed only when every argument belongs to that request.
+ * An unknown or extra flag is a usage error, including after --help/--version.
  */
 
 export const FORMATS = ["text", "json", "sarif"] as const;
@@ -43,7 +46,7 @@ Options:
   --fail-on <level>   Exit 1 at this risk level or worse: critical, high (default), medium or none
   --sarif-root <dir>  With --format sarif: the folder file paths are relative to (default: the workspace)
   --no-global         Read only the workspace's files, not user-level or system files
-  -h, --help          Show this help
+  -h, --help, help    Show this help
   -v, --version       Show the version
 
 Exit codes: 0 nothing at or above --fail-on, 1 a finding at or above it,
@@ -158,12 +161,44 @@ function parseScanOptions(rest: readonly string[]): CliCommand {
   return finalizeScanDraft(draft);
 }
 
+function isHelpFlag(arg: string): boolean {
+  return arg === "-h" || arg === "--help";
+}
+
+function isVersionFlag(arg: string): boolean {
+  return arg === "-v" || arg === "--version";
+}
+
+function extraArgMessage(arg: string): string {
+  return arg.startsWith("-") ? `unknown option '${arg}'` : `unexpected argument '${arg}'`;
+}
+
+/** Help is `--help`/`-h`/`help`, or `scan` followed only by help flags. */
+function parseHelpRequest(argv: readonly string[]): CliCommand | undefined {
+  if (!argv.some(isHelpFlag) && argv[0] !== "help") return undefined;
+  const extra = argv.find((arg, i) => !isHelpFlag(arg) && !(i === 0 && (arg === "help" || arg === "scan")));
+  return extra === undefined ? { kind: "help" } : { kind: "error", message: extraArgMessage(extra) };
+}
+
+function parseVersionRequest(argv: readonly string[]): CliCommand | undefined {
+  if (!argv.some(isVersionFlag)) return undefined;
+  const extra = argv.find((arg) => !isVersionFlag(arg));
+  return extra === undefined ? { kind: "version" } : { kind: "error", message: extraArgMessage(extra) };
+}
+
+function parseMetaRequest(argv: readonly string[]): CliCommand | undefined {
+  const help = parseHelpRequest(argv);
+  const version = parseVersionRequest(argv);
+  if (help !== undefined && version !== undefined) return { kind: "error", message: "cannot combine --help and --version" };
+  return help ?? version;
+}
+
 /** Parse `argv` (without the node and script paths). */
 export function parseCliArgs(argv: readonly string[]): CliCommand {
-  if (argv.includes("-h") || argv.includes("--help")) return { kind: "help" };
   // No command is a usage error (exit 2, usage on stderr), like any other bad command line.
   if (argv.length === 0) return { kind: "error", message: "no command given" };
-  if (argv.includes("-v") || argv.includes("--version")) return { kind: "version" };
+  const meta = parseMetaRequest(argv);
+  if (meta !== undefined) return meta;
   const [command, ...rest] = argv;
   if (command !== "scan") return { kind: "error", message: `unknown command '${command}'` };
   return parseScanOptions(rest);

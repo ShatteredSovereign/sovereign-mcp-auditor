@@ -154,6 +154,21 @@ describe("readConfigAt with hostile or odd files", () => {
     expect(problems[0]?.reason).toMatch(/Nested more than/);
   });
 
+  it("rejects valid JSON nested deeper than the JSONC cap, which JSON.parse would accept", () => {
+    const problems: ConfigProblem[] = [];
+    const deep = `{"servers":${'{"a":'.repeat(1001)}1${"}".repeat(1001)}}`;
+    expect(readConfigAt(at("deep-valid.json", deep), problems)).toBeNull();
+    expect(problems[0]?.reason).toMatch(/Nested more than/);
+  });
+
+  it("records a problem for a config file that is not valid UTF-8", () => {
+    const file = path.join(dir, "bad-utf8.json");
+    fs.writeFileSync(file, Buffer.from([0x7b, 0xff, 0xfe, 0x7d]));
+    const problems: ConfigProblem[] = [];
+    expect(readConfigAt({ ...at("x.json", "{}"), filePath: file }, problems)).toBeNull();
+    expect(problems[0]?.reason).toMatch(/UTF-8/);
+  });
+
   it("records a problem for a folder, and for a file over the size cap, without reading it", () => {
     const problems: ConfigProblem[] = [];
     const folder = path.join(dir, "folder.json");

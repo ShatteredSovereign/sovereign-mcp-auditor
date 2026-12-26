@@ -42,11 +42,32 @@ describe("parseCliArgs", () => {
     for (const name of ["--constructor", "--toString", "--__proto__"]) expect(parseCliArgs(["scan", name, "x"])).toMatchObject({ kind: "error", message: `unknown option '${name}'` });
   });
 
-  it("shows help with -h, the version with -v, and calls no command a usage error", () => {
+  it("shows help with -h, help, the version with -v, and calls no command a usage error", () => {
     expect(parseCliArgs([])).toEqual({ kind: "error", message: "no command given" });
     expect(parseCliArgs(["-h"])).toEqual({ kind: "help" });
+    expect(parseCliArgs(["help"])).toEqual({ kind: "help" });
     expect(parseCliArgs(["scan", "--help"])).toEqual({ kind: "help" });
+    expect(parseCliArgs(["scan", "-h"])).toEqual({ kind: "help" });
     expect(parseCliArgs(["-v"])).toEqual({ kind: "version" });
+    expect(parseCliArgs(["--version"])).toEqual({ kind: "version" });
+  });
+
+  it("rejects unknown or extra flags after help and version", () => {
+    for (const argv of [
+      ["--help", "--bogus"],
+      ["--help", "-Z"],
+      ["--help", "--unknown=1"],
+      ["-h", "--bogus"],
+      ["help", "--bogus"],
+      ["scan", "--help", "--bogus"],
+      ["--version", "--bogus"],
+      ["--version", "-Z"],
+      ["-v", "--unknown=1"],
+      ["--help", "--json"],
+    ]) {
+      expect(parseCliArgs(argv), argv.join(" ")).toMatchObject({ kind: "error" });
+    }
+    expect(parseCliArgs(["--help", "--version"])).toEqual({ kind: "error", message: "cannot combine --help and --version" });
   });
 
   it("rejects unknown commands and options, a missing folder and a repeated --workspace", () => {

@@ -42,15 +42,38 @@ interface UpdateFlags {
   readonly error?: string;
 }
 
+function isHelpToken(arg: string): boolean {
+  return arg === "-h" || arg === "--help";
+}
+
+function extraHelpFlag(help: boolean, args: readonly string[]): string | undefined {
+  if (!help) return undefined;
+  return args.find((arg) => !isHelpToken(arg));
+}
+
+function dryRunWithoutApply(command: "check-update" | "update", dryRun: boolean, help: boolean, args: readonly string[]): boolean {
+  if (command !== "check-update") return false;
+  if (!dryRun || help) return false;
+  return !args.includes("--apply");
+}
+
+function updateFlagError(command: "check-update" | "update", args: readonly string[], help: boolean, dryRun: boolean): string | undefined {
+  const unknown = args.find((a) => !ALLOWED_FLAGS.has(a));
+  if (unknown !== undefined) return `Unknown option for ${command}: ${unknown}`;
+  const extraHelp = extraHelpFlag(help, args);
+  if (extraHelp !== undefined) return `Unknown option for ${command}: ${extraHelp}`;
+  if (dryRunWithoutApply(command, dryRun, help, args)) {
+    return "--dry-run requires --apply (or use the update command)";
+  }
+  return undefined;
+}
+
 function parseUpdateFlags(command: "check-update" | "update", args: readonly string[]): UpdateFlags {
   const flags = new Set(args);
   const base = { help: flags.has("-h") || flags.has("--help"), json: flags.has("--json"), dryRun: flags.has("--dry-run") };
+  const error = updateFlagError(command, args, base.help, base.dryRun);
+  if (error !== undefined) return { ...base, apply: false, error };
   if (base.help) return { ...base, apply: false };
-  const unknown = args.find((a) => !ALLOWED_FLAGS.has(a));
-  if (unknown !== undefined) return { ...base, apply: false, error: `Unknown option for ${command}: ${unknown}` };
-  if (command === "check-update" && base.dryRun && !flags.has("--apply")) {
-    return { ...base, apply: false, error: "--dry-run requires --apply (or use the update command)" };
-  }
   return { ...base, apply: command === "update" || flags.has("--apply") };
 }
 
@@ -137,13 +160,13 @@ export async function handleUpdateCommand(
   const { pkg, io } = ctx;
   const options = ctx.options ?? {};
   const flags = parseUpdateFlags(command, args);
-  if (flags.help) {
-    io.out(updateUsage(options.command ?? pkg.name, pkg.name));
-    return CHECK_UPDATE_OK;
-  }
   if (flags.error !== undefined) {
     io.err(flags.error + "\n");
     return CHECK_UPDATE_USAGE;
+  }
+  if (flags.help) {
+    io.out(updateUsage(options.command ?? pkg.name, pkg.name));
+    return CHECK_UPDATE_OK;
   }
   const result = await checkForUpdate(pkg, options);
   const canApply = flags.apply && result.status === "update-available" && result.updateAvailable;

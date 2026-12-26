@@ -80,11 +80,17 @@ describe("main --help", () => {
     ["CI", { env: { CI: "true" } }],
     ["piped stdout", { stdoutIsTty: false }],
     ["no terminal on stdin", { stdinIsTty: false }],
-    ["--json", { argv: ["--help", "--json"] }],
   ])("prints exactly the old help under %s", async (_label, change) => {
-    const argv = "argv" in change ? [...change.argv] : ["--help"];
+    const argv = ["--help"];
     const r = await help(argv, { ...person, ...change, argv });
     expect(r.out).toEqual([USAGE]);
+  });
+
+  it("rejects --help combined with --json instead of printing help", async () => {
+    const r = await help(["--help", "--json"], { ...person, argv: ["--help", "--json"] });
+    expect(r.code).toBe(2);
+    expect(r.out).toEqual([]);
+    expect(r.err.join("")).toContain("unknown option '--json'");
   });
 
   it("never adds links to usage errors, even at a terminal", async () => {
@@ -241,6 +247,7 @@ describe.skipIf(process.platform === "win32")("compiled CLI in a pseudo-terminal
     expect(plain).toContain("Usage: sovereign-mcp-auditor scan");
     expect(plain).not.toContain("Star it on GitHub");
     expect(tty(["feedback", "--help"], { GITHUB_ACTIONS: "true" })).not.toContain("Star it on GitHub");
+    expect(tty(["--help", "--json"])).toContain("unknown option '--json'");
     expect(tty(["--help", "--json"])).not.toContain("Star it on GitHub");
   });
 });

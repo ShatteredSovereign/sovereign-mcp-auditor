@@ -4,7 +4,7 @@ labels: [bug]
 body:
   - type: markdown
     attributes:
-      value: 'Tip: in VS Code or Cursor, run the command Sovereign MCP Auditor: Report a Bug or Request a Feature, or run `sovereign-mcp-auditor feedback`. It drafts this for you, with your home directory, keys and tokens removed, and opens this form pre-filled. Do not paste API keys, tokens, passwords, private file contents or personal data. Replace them with placeholders before submitting. Security problems go through the private reporting link on the issue chooser, not here.'
+      value: 'Tip: in VS Code or Grok Build, run the command Sovereign MCP Auditor: Report a Bug or Request a Feature, or run `sovereign-mcp-auditor feedback`. It drafts this for you, with your home directory, keys and tokens removed, and opens this form pre-filled. Do not paste API keys, tokens, passwords, private file contents or personal data. Replace them with placeholders before submitting. Security problems go through the private reporting link on the issue chooser, not here.'
   - type: textarea
     id: what-happened
     attributes:
@@ -36,7 +36,7 @@ body:
     id: editor
     attributes:
       label: 'Editor and version'
-      description: 'For example VS Code 1.95 or Cursor 1.0 (Help > About).'
+      description: 'For example VS Code 1.95 or Grok Build 1.0 (Help > About).'
     validations:
       required: true
   - type: input

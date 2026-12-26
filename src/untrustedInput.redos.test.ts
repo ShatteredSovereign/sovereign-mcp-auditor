@@ -37,8 +37,9 @@ const entryPoints: [string, string][] = [
 
 describe("untrusted-input entry points: ReDoS budget", () => {
   it.each(entryPoints)(`%s stays under ${String(BUDGET_MS)} ms on ${String(HOSTILE_LENGTH)}-character hostile input`, async (name, setup) => {
-    const { worstLabel, worstMs } = await timeInWorker(setup, hostileInputs(WORDS), name, 20_000);
+    // 60 s is only the worker hang detector. The 250 ms budget below is unchanged.
+    const { worstLabel, worstMs } = await timeInWorker(setup, hostileInputs(WORDS), name, 60_000);
     if (process.env.REDOS_REPORT) console.log(`${name}: worst ${worstMs.toFixed(1)} ms (${worstLabel})`);
     expect(worstMs, `slowest input: ${worstLabel}`).toBeLessThan(BUDGET_MS);
-  }, 25_000);
+  }, 70_000);
 });

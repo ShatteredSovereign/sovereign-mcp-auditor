@@ -40,7 +40,22 @@ expect(hashes() === before, "the scan changed a file in the fixture workspace");
 const text = run("scan", "--workspace", fixture, "--no-global");
 expect(text.status === 1 && text.stdout.includes("[CRITICAL] runs-commands"), `text output unexpected: ${text.stdout.slice(0, 300)}`);
 expect(run("--help").status === 0, "--help did not exit 0");
+expect(run("help").status === 0, "help did not exit 0");
 expect(run("scan", "--nope").status === 2, "an unknown option did not exit 2");
+for (const args of [
+  ["--help", "--bogus"],
+  ["--help", "-Z"],
+  ["--version", "--unknown=1"],
+  ["help", "--bogus"],
+  ["scan", "--help", "--bogus"],
+  ["feedback", "--help", "--bogus"],
+  ["audit-log", "--help", "--bogus"],
+  ["check-update", "--help", "--bogus"],
+  ["update", "--help", "-Z"],
+]) {
+  const bad = run(...args);
+  expect(bad.status === 2 && bad.stderr.length > 0, `${args.join(" ")} did not fail closed: exit ${bad.status} stderr ${bad.stderr.slice(0, 120)}`);
+}
 
 // The feedback command prints a pre-filled link and a draft, and sends nothing.
 const feedback = run("feedback", "--bug", "--title", "Check", "--message", "CLI check", "--no-open");

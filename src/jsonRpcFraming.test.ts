@@ -52,6 +52,19 @@ describe("JsonRpcObserver", () => {
     expect(seen).toEqual([{ id: 2 }]);
   });
 
+  it("does not log a message nested deeper than 1000, a __proto__ payload, or ill-formed UTF-8", () => {
+    const proto = Object.prototype as { polluted?: unknown };
+    const before = proto.polluted;
+    const { seen, feed } = collect();
+    feed(`${'{"a":'.repeat(1001)}1${"}".repeat(1001)}\n`);
+    feed('{"__proto__":{"polluted":true},"id":1}\n');
+    feed(Buffer.from([0x7b, 0xff, 0xfe, 0x7d, 0x0a]));
+    feed('{"id":2}\n');
+    expect(seen).toEqual([JSON.parse('{"__proto__":{"polluted":true},"id":1}'), { id: 2 }]);
+    expect(proto.polluted).toBe(before);
+    expect(Object.getPrototypeOf(seen[0])).toBe(Object.prototype);
+  });
+
   it("ignores empty or non-buffer input", () => {
     const { seen, feed } = collect();
     const o = new JsonRpcObserver(() => undefined);

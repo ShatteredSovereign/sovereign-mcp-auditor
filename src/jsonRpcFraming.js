@@ -30,6 +30,61 @@ const NEWLINE = 0x0a;
 const HEADER_END = Buffer.from("\r\n\r\n", "latin1");
 /** A header block longer than this is not a header; resynchronise. */
 const MAX_HEADER_BYTES = 8 * 1024;
+/** Same nesting cap as the config parsers: deeper JSON is not logged. */
+const MAX_JSON_DEPTH = 1000;
+const UTF8_FATAL = new TextDecoder("utf-8", { fatal: true });
+
+/** True when `value` is a JSON object or array. */
+function isJsonContainer(value) {
+  return value !== null && typeof value === "object";
+}
+
+/** Direct child values of a JSON object or array. */
+function childValues(node) {
+  return Array.isArray(node) ? node : Object.values(node);
+}
+
+function pushNested(stack, node, depth) {
+  const children = childValues(node);
+  for (let i = children.length - 1; i >= 0; i--) {
+    const child = children[i];
+    if (isJsonContainer(child)) stack.push({ value: child, depth });
+  }
+}
+
+/** True when `value` nests objects or arrays deeper than `max`. Iterative. */
+function exceedsMaxNesting(value, max) {
+  if (!isJsonContainer(value)) return false;
+  const stack = [{ value, depth: 1 }];
+  while (stack.length > 0) {
+    const item = stack.pop();
+    if (item === undefined) continue;
+    if (item.depth > max) return true;
+    pushNested(stack, item.value, item.depth + 1);
+  }
+  return false;
+}
+
+/** Decode one framed payload as JSON, or undefined when it should not be logged. */
+function parseLoggedJson(bytes) {
+  let text;
+  try {
+    text = UTF8_FATAL.decode(bytes).trim();
+  } catch {
+    return undefined; // Ill-formed UTF-8 is forwarded on the wire and not logged.
+  }
+  if (text === "" || (text[0] !== "{" && text[0] !== "[")) return undefined;
+  try {
+    return { message: JSON.parse(text), text };
+  } catch {
+    return undefined;
+  }
+}
+
+function shouldLogMessage(message) {
+  if (!isJsonContainer(message)) return false;
+  return !exceedsMaxNesting(message, MAX_JSON_DEPTH);
+}
 
 class JsonRpcObserver {
   /**
@@ -181,15 +236,9 @@ class JsonRpcObserver {
   }
 
   emit(bytes) {
-    const text = bytes.toString("utf8").trim();
-    if (text === "" || (text[0] !== "{" && text[0] !== "[")) return;
-    let message;
-    try {
-      message = JSON.parse(text);
-    } catch {
-      return;
-    }
-    if (message !== null && typeof message === "object") this.onMessage(message, text);
+    const parsed = parseLoggedJson(bytes);
+    if (parsed === undefined) return;
+    if (shouldLogMessage(parsed.message)) this.onMessage(parsed.message, parsed.text);
   }
 }
 

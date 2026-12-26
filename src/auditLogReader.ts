@@ -7,6 +7,8 @@
 import * as fs from "fs";
 import * as path from "path";
 import { readBoundedUtf8 } from "./boundedRead";
+import { MAX_NESTING } from "./jsonc";
+import { exceedsMaxNesting } from "./jsonNesting";
 import { AUDIT_SCHEMA_VERSION, DEFAULT_AUDIT_FILENAME, sanitizeField, type AuditLogRecord } from "./auditLog";
 import type { CallStatus } from "./trafficLog";
 
@@ -94,7 +96,8 @@ function parseOptionalError(obj: Record<string, unknown>): { errorCode?: number;
 function parseRawObject(line: string): Record<string, unknown> | null {
   try {
     const raw: unknown = JSON.parse(line);
-    return raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : null;
+    if (!raw || typeof raw !== "object" || Array.isArray(raw) || exceedsMaxNesting(raw, MAX_NESTING)) return null;
+    return raw as Record<string, unknown>;
   } catch {
     return null;
   }

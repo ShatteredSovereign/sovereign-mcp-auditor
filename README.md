@@ -66,14 +66,14 @@ curl -LO https://github.com/ShatteredSovereign/sovereign-mcp-auditor/releases/do
 Install it from the same folder:
 
 ```sh
-# Cursor
+# Grok Build
 cursor --install-extension sovereign-mcp-auditor-0.4.1.vsix
 
 # VS Code
 code --install-extension sovereign-mcp-auditor-0.4.1.vsix
 ```
 
-Use the real file name if the release is newer. If the `cursor` or `code` command is not found, run **Extensions: Install from VSIX…** from the Command Palette and pick the file, or use the **Shell Command: Install … command in PATH** entry to add the command.
+Use the real file name if the release is newer. If the `cursor` or `code` command is not found, run **Extensions: Install from VSIX…** from the Command Palette and pick the file, or use the **Shell Command: Install … command in PATH** entry to add the command. The `cursor` command is the Grok Build editor CLI; the file path `.cursor/mcp.json` is unchanged.
 
 ### Option 2: build it from source
 
@@ -84,7 +84,7 @@ git clone https://github.com/ShatteredSovereign/sovereign-mcp-auditor.git
 cd sovereign-mcp-auditor
 npm ci
 npm run package
-cursor --install-extension sovereign-mcp-auditor-*.vsix   # or: code --install-extension ...
+cursor --install-extension sovereign-mcp-auditor-*.vsix   # Grok Build; or: code --install-extension ...
 ```
 
 `npm run package` compiles the extension and writes `sovereign-mcp-auditor-<version>.vsix` in the folder. The version is the one in `package.json` (currently 0.4.1).
@@ -312,7 +312,7 @@ Config files read, workspace files first:
 | `<workspace>/.cursor/mcp.json` | `mcpServers` (or the top level) | workspace |
 | `<workspace>/.vscode/mcp.json` | `servers` (VS Code's format, including `type`, `inputs`, `envFile`) | workspace |
 | `<workspace>/.vscode/settings.json` | `mcp.servers` / `mcpServers` | workspace |
-| The editor's user `mcp.json` (VS Code, Insiders, Cursor or a portable install: whichever is running) | `servers` | global |
+| The editor's user `mcp.json` (VS Code, Insiders, Grok Build or a portable install: whichever is running) | `servers` | global |
 | The editor's user `settings.json` | `mcp.servers` / `mcpServers` | global |
 | `~/.cursor/mcp.json` | `mcpServers` | global |
 | Claude Desktop's `claude_desktop_config.json` | `mcpServers` | global |
@@ -407,7 +407,7 @@ The live traffic inspector keeps the most recent 500 calls (including bodies) in
   - **Hidden traffic.** It does not inspect traffic: a server that reaches the internet through a local proxy, or through another program it talks to over a socket, looks local.
   - **Containers.** Servers running in a container (`docker run`) make their connections from the container runtime's process, which is not traced.
 - Config files are read as JSON with comments (JSONC), like VS Code reads them: `//` and `/* */` comments and trailing commas are fine. Enabling changes only the server entries it wraps, so comments and formatting elsewhere in the file stay as they are; comments *inside* a wrapped server entry are not kept while monitoring is on, and come back with the original file when you disable it. A file that cannot be parsed is skipped, left unchanged, and named in a warning.
-- Only the user directory of the editor the auditor runs in is read: running in VS Code, Cursor's user `settings.json` is not read, and the other way round (Cursor's `~/.cursor/mcp.json` is read from both). VS Code profiles other than the default keep their own `mcp.json`, which is not read. MCP servers from a `.code-workspace` file, Dev Container or remote settings, and servers contributed by other extensions, are not read either.
+- Only the user directory of the editor the auditor runs in is read: running in VS Code, Grok Build's user `settings.json` is not read, and the other way round (Grok Build's `~/.cursor/mcp.json` is read from both). VS Code profiles other than the default keep their own `mcp.json`, which is not read. MCP servers from a `.code-workspace` file, Dev Container or remote settings, and servers contributed by other extensions, are not read either.
 - Claude Desktop has no official Linux build; on Linux the auditor looks for `~/.config/claude/claude_desktop_config.json`.
 - **Other harnesses (CLI only, read only).** The command-line scan reads the files in [Supported harnesses](#supported-harnesses). Nothing monitors their traffic. Known gaps:
   - Claude Code: servers from plugins, claude.ai connectors, `--mcp-config` files, agent files, the SDK and MDM/registry or server-delivered managed settings are not read, and neither is the `managed-settings.d/` folder. Local scope is matched to the workspace by its path as Claude Code wrote it, with slashes unified and case ignored on Windows and macOS. Claude Code's key format on Windows is not documented, so that match is untested against a real Windows install.
@@ -425,7 +425,7 @@ The live traffic inspector keeps the most recent 500 calls (including bodies) in
 - Monitoring lasts while the editor window is open. Closing it restores your configs; reopening it rewrites them again. Servers that your AI tool started before the auditor activated are not routed through it until they restart.
 - Crash recovery runs when a window next starts with the auditor installed. Until then, a crashed window's files still point at the proxy (the servers keep working; their traffic is just not shown). A recovered process id that the system has reused for another program looks alive, so recovery waits for the next start.
 - Two windows monitoring the same global file: the one that stops last puts the original back; the other's entries are left alone while it runs.
-- CI runs the unit tests and the end-to-end test with VS Code on Linux, Windows and macOS, on Node 22 and 24. Cursor and Claude Desktop themselves are not driven by the automated tests.
+- CI runs the unit tests and the end-to-end test with VS Code on Linux, Windows and macOS, on Node 22 and 24. Grok Build and Claude Desktop themselves are not driven by the automated tests.
 - On Windows, a server command that is a `.cmd` or `.bat` launcher (such as `npx`) runs through `cmd.exe`, with each argument quoted and its special characters escaped, as `cross-spawn` does. The proxy reports to the extension over a named pipe there, and over a Unix socket elsewhere.
 - The proxy forwards messages through a Node process, which adds a small delay to each call; no overhead figure is claimed.
 
@@ -441,7 +441,7 @@ Before the draft is shown, home-directory paths, API keys and tokens, e-mail add
 
 In the editor, the Command Palette has **Sovereign MCP Auditor: Star on GitHub**. It opens [the repository](https://github.com/ShatteredSovereign/sovereign-mcp-auditor) in your browser, where you can star it yourself.
 
-**Sovereign MCP Auditor: Rate on Marketplace** opens the extension's review page in your browser, where you can rate it yourself. In VS Code, VS Code Insiders and editors the extension does not recognize, that is the [VS Code Marketplace reviews section](https://marketplace.visualstudio.com/items?itemName=TylerTolbert.sovereign-mcp-auditor&ssr=false#review-details). In editors that install extensions from Open VSX (VSCodium, Cursor, Windsurf, Positron, Theia and Kiro), it is the [Open VSX reviews page](https://open-vsx.org/extension/TylerTolbert/sovereign-mcp-auditor/reviews). The extension tells these apart from the editor's URI scheme and application name; an editor it does not recognize gets the Marketplace page. Trae is on the detection list, but it has its own extension registry, so in Trae the Open VSX page may not be where a rating is recorded.
+**Sovereign MCP Auditor: Rate on Marketplace** opens the extension's review page in your browser, where you can rate it yourself. In VS Code, VS Code Insiders and editors the extension does not recognize, that is the [VS Code Marketplace reviews section](https://marketplace.visualstudio.com/items?itemName=TylerTolbert.sovereign-mcp-auditor&ssr=false#review-details). In editors that install extensions from Open VSX (VSCodium, Grok Build, Windsurf, Positron, Theia and Kiro), it is the [Open VSX reviews page](https://open-vsx.org/extension/TylerTolbert/sovereign-mcp-auditor/reviews). The extension tells these apart from the editor's URI scheme and application name; an editor it does not recognize gets the Marketplace page. Trae is on the detection list, but it has its own extension registry, so in Trae the Open VSX page may not be where a rating is recorded.
 
 After your third completed audit, the extension shows one notification with **Rate Extension**, **Star on GitHub**, **Send Feedback** and **Don't ask again**. **Rate Extension** opens the same review page as **Rate on Marketplace**. An audit here is one time monitoring starts with at least one MCP server; passive mode with no servers does not count. **Send Feedback** runs the same [Report a Bug or Request a Feature](#report-a-bug-or-request-a-feature) flow as the Command Palette. The notification is not modal and does not block anything.
 
