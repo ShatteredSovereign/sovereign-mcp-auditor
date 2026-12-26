@@ -103,12 +103,33 @@ const TIMING_WORKER = `
 const { parentPort, workerData } = require("node:worker_threads");
 const { setup, inputs } = workerData;
 const run = new Function("require", setup)(require);
-try { run("warm-up"); } catch { /* see below */ }
-const times = [];
-for (const [label, text] of inputs) {
+const timeOnce = (text) => {
   const started = performance.now();
   try { run(text); } catch { /* a parser may reject the input; only the time matters */ }
-  times.push([label, performance.now() - started]);
+  return performance.now() - started;
+};
+// Warm up on a full-size hostile input, not a short string, so the JIT has
+// compiled the hot path before the first timed call.
+const warmUp = inputs.length > 0 ? inputs[0][1] : "warm-up";
+for (let i = 0; i < 3; i += 1) timeOnce(warmUp);
+const first = inputs.map(([label, text]) => [label, text, timeOnce(text)]);
+// A single sample can include a GC pause or a scheduler stall on a shared CI
+// runner. An input that is far slower than the typical input is timed again
+// and judged by the median of five samples. A real ReDoS or quadratic path is
+// slow on every sample, so its median stays slow; a one-off stall is outvoted.
+const sorted = first.map((entry) => entry[2]).sort((a, b) => a - b);
+const typical = sorted.length > 0 ? sorted[Math.floor(sorted.length / 2)] : 0;
+const outlierMs = Math.max(typical * 4, typical + 50);
+const times = [];
+for (const [label, text, ms] of first) {
+  if (ms <= outlierMs) {
+    times.push([label, ms]);
+    continue;
+  }
+  const samples = [ms];
+  for (let i = 0; i < 4; i += 1) samples.push(timeOnce(text));
+  samples.sort((a, b) => a - b);
+  times.push([label, samples[2]]);
 }
 parentPort.postMessage(times);
 `;
